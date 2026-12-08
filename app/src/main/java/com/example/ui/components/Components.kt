@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,8 +62,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.Coil
+import coil.ImageLoader
 import coil.compose.AsyncImage
+import coil.decode.DataSource
+import coil.decode.ImageSource
+import coil.fetch.FetchResult
+import coil.fetch.Fetcher
+import coil.fetch.SourceResult
+import coil.request.Options
 import com.example.R
+import java.io.ByteArrayOutputStream
+import java.io.File
+import okio.Buffer
 import com.example.ui.theme.CoralPulse
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricViolet
@@ -343,3 +359,113 @@ fun EmptyStateCard(
         }
     }
 }
+
+private class DataUriCoilFetcher(
+    private val dataUri: String,
+    private val context: Context
+) : Fetcher {
+    override suspend fun fetch(): FetchResult {
+        val commaIndex = dataUri.indexOf(',')
+        val base64Part = if (commaIndex >= 0) dataUri.substring(commaIndex + 1) else dataUri
+        val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+        val mimeType = dataUri
+            .substringAfter("data:", "image/jpeg")
+            .substringBefore(";")
+            .ifBlank { "image/jpeg" }
+        val buffer = Buffer().write(bytes)
+        return SourceResult(
+            source = ImageSource(source = buffer, context = context),
+            mimeType = mimeType,
+            dataSource = DataSource.MEMORY
+        )
+    }
+
+    class UriFactory(private val appContext: Context) : Fetcher.Factory<Uri> {
+        override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+            if (!"data".equals(data.scheme, ignoreCase = true)) return null
+            return DataUriCoilFetcher(data.toString(), appContext)
+        }
+    }
+
+    class StringFactory(private val appContext: Context) : Fetcher.Factory<String> {
+        override fun create(data: String, options: Options, imageLoader: ImageLoader): Fetcher? {
+            if (!data.startsWith("data:image", ignoreCase = true)) return null
+            return DataUriCoilFetcher(data, appContext)
+        }
+    }
+}
+
+fun installDataUriCoilImageLoader(context: Context) {
+    val appCtx = context.applicationContext
+    val loader = ImageLoader.Builder(appCtx)
+        .components {
+            add(DataUriCoilFetcher.UriFactory(appCtx))
+            add(DataUriCoilFetcher.StringFactory(appCtx))
+        }
+        .crossfade(true)
+        .build()
+    Coil.setImageLoader(loader)
+}
+
+fun encodeBitmapForSync(bitmap: Bitmap, maxDimPx: Int = 240, maxChars: Int = 45_000): String {
+    val maxSide = maxOf(bitmap.width, bitmap.height).coerceAtLeast(1)
+    val scale = if (maxSide > maxDimPx) maxDimPx.toFloat() / maxSide.toFloat() else 1f
+    val targetW = (bitmap.width * scale).toInt().coerceAtLeast(1)
+    val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+    val scaled = if (scale < 1f) {
+        Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+    } else {
+        bitmap
+    }
+    var quality = 72
+    var encoded = ""
+    while (quality >= 40) {
+        val baos = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+        val candidate = "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        encoded = candidate
+        if (candidate.length <= maxChars) break
+        quality -= 12
+    }
+    if (scaled !== bitmap) {
+        scaled.recycle()
+    }
+    return encoded
+}
+
+fun persistPickedPhotoForSync(context: Context, uri: Uri, prefix: String = "photo"): String {
+    val decodedEncoded = runCatching {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, boundsOpts)
+        }
+        var sampleSize = 1
+        val maxSide = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+        if (maxSide > 480) {
+            while (maxSide / sampleSize > 480) {
+                sampleSize *= 2
+            }
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bmp = context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, decodeOpts)
+        } ?: return@runCatching ""
+        try {
+            encodeBitmapForSync(bmp)
+        } finally {
+            bmp.recycle()
+        }
+    }.getOrDefault("")
+
+    if (decodedEncoded.isNotBlank()) return decodedEncoded
+
+    return runCatching {
+        val dir = File(context.filesDir, "profile_photos").apply { mkdirs() }
+        val file = File(dir, "${prefix}_${System.currentTimeMillis()}.jpg")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            file.outputStream().use { output -> input.copyTo(output) }
+        }
+        Uri.fromFile(file).toString()
+    }.getOrElse { uri.toString().take(500) }
+}
+

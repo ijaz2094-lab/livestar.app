@@ -93,12 +93,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.data.model.UserPrivateInfo
 import com.example.data.model.UserProfile
+import com.example.data.model.cumulativeXpForLevel
 import com.example.ui.theme.CoralPulse
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.StarGold
 import java.io.File
+import java.text.NumberFormat
+import java.util.Locale
 
 private fun persistPickedPhotoToAppStorage(context: Context, uri: Uri, filename: String): String {
     return try {
@@ -301,7 +304,14 @@ fun HostVerificationScreen(
                                 )
 
                                 if (!isFemale) {
-                                    val progress = (effectiveLevel.toFloat() / 5f).coerceIn(0.15f, 1f)
+                                    val xpFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
+                                    val reqXpLv5 = remember { cumulativeXpForLevel(5L) }
+                                    val userXp = currentUser.totalXp()
+                                    val progress = if (isLevelUnlocked) {
+                                        1f
+                                    } else {
+                                        (userXp.toFloat() / reqXpLv5.coerceAtLeast(1L).toFloat()).coerceIn(0.04f, 1f)
+                                    }
                                     LinearProgressIndicator(
                                         progress = { progress },
                                         color = if (isLevelUnlocked) EmeraldLive else StarGold,
@@ -310,6 +320,16 @@ fun HostVerificationScreen(
                                             .fillMaxWidth()
                                             .height(7.dp)
                                             .clip(RoundedCornerShape(50))
+                                    )
+                                    Text(
+                                        text = if (isLevelUnlocked) {
+                                            "Strong Level $effectiveLevel Unlocked (${xpFmt.format(userXp)} XP)"
+                                        } else {
+                                            "Strong Lv.5 Progress: ${xpFmt.format(userXp)} / ${xpFmt.format(reqXpLv5)} XP • Lv.6-10 & higher tiers scale harder"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isLevelUnlocked) EmeraldLive else StarGold,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
 

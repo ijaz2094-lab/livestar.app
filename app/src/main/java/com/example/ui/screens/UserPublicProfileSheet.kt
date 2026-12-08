@@ -86,6 +86,7 @@ fun UserPublicProfileSheet(
     onWatchLive: ((String) -> Unit)? = null,
     onMessage: ((UserProfile) -> Unit)? = null,
     onReport: ((UserProfile) -> Unit)? = null,
+    onKickFromRoom: ((UserProfile) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val activeLiveRoom = remember(liveRooms, profile.userId) {
@@ -196,17 +197,19 @@ fun UserPublicProfileSheet(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        val resolvedPhoto = profile.originalLivePhotoUrl.ifBlank { profile.avatarUrl }
                         Box(
                             modifier = Modifier
-                                .clickable(enabled = profile.avatarUrl.isNotBlank()) {
-                                    zoomedImageUrl = profile.avatarUrl
+                                .clickable(enabled = resolvedPhoto.isNotBlank()) {
+                                    zoomedImageUrl = resolvedPhoto
                                 }
                         ) {
                             UserAvatar(
-                                avatarUrl = profile.avatarUrl,
+                                avatarUrl = resolvedPhoto,
                                 displayName = profile.displayName.ifBlank { "Live Star" },
                                 size = 54.dp,
-                                online = isLiveNow || profile.online
+                                online = isLiveNow || profile.online,
+                                frameId = profile.equippedFrameId
                             )
                         }
 
@@ -232,9 +235,10 @@ fun UserPublicProfileSheet(
                             }
                         }
 
+                        val goldId = profile.resolvedGoldCodeId()
                         val metaParts = buildList {
                             if (profile.username.isNotBlank()) add("@${profile.username}")
-                            if (profile.starId.isNotBlank()) add("ID: ${profile.starId}")
+                            if (goldId.isNotBlank()) add("Gold ID: $goldId")
                             when {
                                 profile.gender.equals("FEMALE", ignoreCase = true) -> add("Woman")
                                 profile.gender.equals("MALE", ignoreCase = true) -> add("Man")
@@ -278,11 +282,13 @@ fun UserPublicProfileSheet(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Verification Status Pills (Public booleans only - no PII)
+                        // Verification & Dual Level Pills (Wealth Lv & Live Lv)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            PublicBadgePill("Wealth Lv.${profile.wealthLevel()}", true, CyanGlow)
+                            PublicBadgePill("Live Lv.${profile.liveLevel()}", true, CoralPulse)
                             PublicBadgePill("Host Verified", profile.hostVerified, StarGold)
                             PublicBadgePill("Face Verified", profile.faceVerified, EmeraldLive)
                             PublicBadgePill("Phone Verified", profile.hostPhoneVerified, CyanGlow)
@@ -513,6 +519,23 @@ fun UserPublicProfileSheet(
                         Icon(Icons.Filled.Flag, contentDescription = null, tint = CoralPulse, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(5.dp))
                         Text("Report User", color = CoralPulse)
+                    }
+                }
+
+                if (onKickFromRoom != null) {
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onKickFromRoom(profile)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CoralPulse),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(38.dp)
+                            .testTag("public_profile_kick_button")
+                    ) {
+                        Text("Kick / Out from Room", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }

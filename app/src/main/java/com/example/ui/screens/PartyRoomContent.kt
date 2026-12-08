@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CardGiftcard
@@ -56,18 +57,27 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,6 +123,7 @@ private enum class PartyChatFilter(val label: String) {
     CHAT("Chat")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PartyRoomContent(
     room: LiveRoom,
@@ -126,6 +137,7 @@ fun PartyRoomContent(
     isMuted: Boolean,
     isVoiceParty: Boolean,
     hasStreamPermissions: Boolean,
+    hasCameraPermission: Boolean = hasStreamPermissions,
     useFrontCamera: Boolean,
     hostMicMuted: Boolean,
     localMicLevel: Float = 0f,
@@ -138,7 +150,9 @@ fun PartyRoomContent(
     onToggleFollowHost: () -> Unit = {},
     onToggleCameraFlip: () -> Unit,
     onRequestStreamPermissions: () -> Unit,
+    onRequestCameraPermission: () -> Unit = onRequestStreamPermissions,
     onToggleHostMic: () -> Unit,
+    onToggleHostCamera: () -> Unit = {},
     onSendMessage: (String) -> Unit,
     onOpenGifts: () -> Unit,
     onOpenLuckyPlay: () -> Unit = onOpenGifts,
@@ -154,17 +168,21 @@ fun PartyRoomContent(
     onOpenControls: () -> Unit,
     onOpenReport: () -> Unit,
     onShareRoom: () -> Unit,
+    onOpenKickUser: (userId: String, displayName: String) -> Unit = { _, _ -> },
     onJoinSeat: (String) -> Unit,
     onVacateSeat: (String) -> Unit,
     onInviteSeat: (String) -> Unit,
     onToggleSeatLock: (String, Boolean) -> Unit,
+    onToggleAllSeatsLock: (Boolean) -> Unit = {},
     onToggleSeatMic: (String, Boolean) -> Unit,
+    onToggleSeatCamera: (String, Boolean) -> Unit = { _, _ -> },
     onOpenPk: () -> Unit,
     pkMatchesCount: Int = 0,
     onOpenPkResults: () -> Unit = {},
     onEndPk: () -> Unit,
-    onRequestAudioCall: () -> Unit = {},
+    onRequestAudioCall: (String, Long) -> Unit = { _, _ -> },
     onAttendAudioCall: (LiveAudioCall) -> Unit = {},
+    onRejectAudioCall: (String, String) -> Unit = { _, _ -> },
     onSetAudioCallOnAir: (String, Boolean) -> Unit = { _, _ -> },
     onToggleAudioCallMic: (String, Boolean) -> Unit = { _, _ -> },
     onCutAudioCall: (String) -> Unit = {},
@@ -172,20 +190,43 @@ fun PartyRoomContent(
     onOpenLockSettings: () -> Unit = {},
     onOpenMoreOptions: () -> Unit = {},
     onOpenHostProfile: () -> Unit = {},
+    visitorBoxElapsedSeconds: Long = 0L,
+    visitorBoxClaiming: Boolean = false,
+    onVisitorBoxClick: () -> Unit = {},
     onEndOrLeaveRoom: () -> Unit,
     cameraPreviewContent: @Composable (Modifier) -> Unit
 ) {
-    val hostFrameId = remember(activeUsers, room.hostId, currentUser.userId, currentUser.equippedFrameId) {
+    val hostUser = remember(activeUsers, room.hostId) {
+        activeUsers.firstOrNull { it.userId == room.hostId }
+    }
+    val hostOriginalAvatar = remember(
+        hostUser?.originalLivePhotoUrl,
+        hostUser?.avatarUrl,
+        room.hostId,
+        room.hostAvatarUrl,
+        room.hostCoverPhotoUrl,
+        currentUser.userId,
+        currentUser.originalLivePhotoUrl,
+        currentUser.avatarUrl
+    ) {
+        when {
+            room.hostId == currentUser.userId -> currentUser.originalLivePhotoUrl.ifBlank { currentUser.avatarUrl }
+            hostUser != null -> hostUser.originalLivePhotoUrl.ifBlank { hostUser.avatarUrl }
+            else -> ""
+        }.ifBlank { room.hostCoverPhotoUrl }.ifBlank { room.hostAvatarUrl }
+    }
+    val hostFrameId = remember(hostUser?.equippedFrameId, room.hostId, currentUser.userId, currentUser.equippedFrameId) {
         if (room.hostId == currentUser.userId) {
             currentUser.equippedFrameId
         } else {
-            activeUsers.firstOrNull { it.userId == room.hostId }?.equippedFrameId ?: ""
+            hostUser?.equippedFrameId ?: ""
         }
     }
-    val hostPkWins = remember(room.hostPkWins, room.hostId, activeUsers) {
-        maxOf(room.hostPkWins, activeUsers.firstOrNull { it.userId == room.hostId }?.pkWinsCount ?: 0L)
+    val hostPkWins = remember(room.hostPkWins, hostUser?.pkWinsCount) {
+        maxOf(room.hostPkWins, hostUser?.pkWinsCount ?: 0L)
     }
     val mySeat = seats.firstOrNull { it.guestId == currentUser.userId && it.seatStatus == "OCCUPIED" }
+    val hasSeatApproval = mySeat != null || currentUser.userId in room.approvedSeatUserIds
     val joinableSeat = seats.firstOrNull {
         it.seatStatus == "INVITED" && it.guestId == currentUser.userId
     } ?: seats.firstOrNull { it.seatStatus == "OPEN" }
@@ -194,17 +235,28 @@ fun PartyRoomContent(
     val myCall = remember(audioCalls, currentUser.userId) {
         audioCalls.firstOrNull { it.callerId == currentUser.userId }
     }
+    val handleCutOrRejectCall: (String) -> Unit = { callerId ->
+        val targetCall = audioCalls.firstOrNull { it.callerId == callerId }
+        if (targetCall?.callStatus == "RINGING") {
+            onRejectAudioCall(callerId, targetCall.callerName)
+        } else {
+            onCutAudioCall(callerId)
+        }
+    }
 
     var chatTab by remember { mutableStateOf(PartyChatFilter.ALL) }
     var showChatComposer by remember { mutableStateOf(false) }
     var showEmojiStrip by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
     var cheeredHost by remember { mutableStateOf(false) }
+    var selectedSeatId by remember { mutableStateOf<String?>(null) }
+    var showSeatLockManagerSheet by remember { mutableStateOf(false) }
 
     val crownCount = room.resolvedCrownSeats()
     val crownSeats = remember(seats, crownCount) { seats.take(crownCount) }
     val lowerSeats = remember(seats, crownCount) { if (seats.size > crownCount) seats.drop(crownCount) else emptyList() }
     val lowerSeatRows = remember(lowerSeats) { lowerSeats.chunked(5) }
+    val lockedSeatsCount = remember(seats) { seats.count { it.seatStatus == "LOCKED" } }
 
     val filteredMessages = remember(messages, chatTab) {
         when (chatTab) {
@@ -220,19 +272,40 @@ fun PartyRoomContent(
     val stageScrollState = rememberScrollState()
     val isInPipMode = LocalIsInPipMode.current
 
+    fun resolveSeatAvatar(seat: GuestSeat): String {
+        if (seat.guestId.isBlank()) return ""
+        val liveUser = if (seat.guestId == currentUser.userId) {
+            currentUser
+        } else {
+            activeUsers.firstOrNull { it.userId == seat.guestId }
+        }
+        return liveUser?.originalLivePhotoUrl?.ifBlank { liveUser.avatarUrl }
+            ?.ifBlank { seat.guestAvatarUrl }
+            ?: seat.guestAvatarUrl
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("party_room_stage")
     ) {
+        if (hostOriginalAvatar.isNotBlank()) {
+            AsyncImage(
+                model = hostOriginalAvatar,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.24f,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         // Cosmic Stage Backdrop with Soft Center Spotlight
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
                     listOf(
-                        Color(0xFF140929),
-                        Color(0xFF100720),
-                        Color(0xFF070311)
+                        Color(0xD8140929),
+                        Color(0xDE100720),
+                        Color(0xED070311)
                     )
                 )
             )
@@ -280,7 +353,7 @@ fun PartyRoomContent(
                         modifier = Modifier.padding(start = 3.dp, end = 5.dp, top = 2.5.dp, bottom = 2.5.dp)
                     ) {
                         UserAvatar(
-                            avatarUrl = room.hostAvatarUrl,
+                            avatarUrl = hostOriginalAvatar,
                             displayName = room.hostName,
                             size = 25.dp,
                             online = true,
@@ -471,17 +544,21 @@ fun PartyRoomContent(
                     latestGift = latestGift,
                     settings = platformSettings,
                     onOpenGallery = onOpenGiftGallery,
-                    onOpenLuckyTasks = onOpenLuckyTasks
+                    onOpenLuckyTasks = onOpenLuckyTasks,
+                    showVisitorBox = !isHost,
+                    visitorBoxElapsedSeconds = visitorBoxElapsedSeconds,
+                    visitorBoxClaiming = visitorBoxClaiming,
+                    onVisitorBoxClick = onVisitorBoxClick
                 )
             }
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            if (isHost || isMod) {
+            if (isHost) {
                 IncomingCallFloatingBanner(
                     ringingCalls = ringingCalls,
                     onAttendCall = onAttendAudioCall,
-                    onCutCall = onCutAudioCall,
+                    onCutCall = handleCutOrRejectCall,
                     onOpenCallManager = onOpenCallManager,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
@@ -556,33 +633,33 @@ fun PartyRoomContent(
                                 else activeUsers.firstOrNull { it.userId == seat.guestId }?.equippedFrameId ?: ""
                             PartySeatNode(
                                 seat = seat,
+                                resolvedAvatarUrl = resolveSeatAvatar(seat),
                                 displayNumber = (seat.seatIndex + 2).toInt(),
                                 isCrown = true,
-                                isHostOrMod = isHost || isMod,
+                                isHostOrMod = isHost,
                                 isCurrentUser = seat.guestId == currentUser.userId,
+                                hasCameraPermission = hasCameraPermission,
                                 frameId = seatFrameId,
                                 onTap = {
                                     handleSeatTap(
                                         seat = seat,
                                         isHost = isHost,
-                                        isMod = isMod,
                                         mySeat = mySeat,
+                                        hasSeatApproval = hasSeatApproval,
                                         currentUserId = currentUser.userId,
                                         onJoinSeat = onJoinSeat,
-                                        onVacateSeat = onVacateSeat,
-                                        onInviteSeat = onInviteSeat,
-                                        onToggleSeatLock = onToggleSeatLock,
-                                        onGiftSeatGuest = { s ->
-                                            onGiftUser(s.guestId, s.guestName, s.guestAvatarUrl)
-                                        }
+                                        onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
+                                        onOpenSeatActions = { selectedSeatId = it }
                                     )
                                 },
-                                onToggleMic = { onToggleSeatMic(seat.id, !seat.micMuted) },
+                                onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
+                                onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
                                 onGiftSeat = {
-                                    if (seat.guestId.isNotBlank()) {
-                                        onGiftUser(seat.guestId, seat.guestName, seat.guestAvatarUrl)
+                                    if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
+                                        onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
                                     }
-                                }
+                                },
+                                cameraPreviewContent = cameraPreviewContent
                             )
                         }
                     }
@@ -595,18 +672,20 @@ fun PartyRoomContent(
                             .testTag("host_live_stage")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
+                            val hostCameraLive = isHost &&
+                                ((room.hostCameraEnabled && hasCameraPermission) || (!isVoiceParty && hasStreamPermissions))
                             Box(
                                 modifier = Modifier
                                     .size(54.dp)
                                     .clip(CircleShape)
-                                    .border(2.dp, StarGold, CircleShape)
+                                    .border(2.dp, if (room.hostCameraEnabled) EmeraldLive else StarGold, CircleShape)
                                     .background(Color(0xFF1F143A))
                             ) {
-                                if (isHost && !isVoiceParty && hasStreamPermissions) {
+                                if (hostCameraLive) {
                                     cameraPreviewContent(Modifier.fillMaxSize())
                                 } else {
                                     UserAvatar(
-                                        avatarUrl = room.hostAvatarUrl,
+                                        avatarUrl = hostOriginalAvatar,
                                         displayName = room.hostName,
                                         size = 54.dp,
                                         online = true,
@@ -630,6 +709,21 @@ fun PartyRoomContent(
                                         .padding(1.5.dp)
                                         .size(10.dp)
                                 )
+                            }
+                            if (room.hostCameraEnabled) {
+                                Surface(
+                                    color = EmeraldLive,
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Text(
+                                        text = "CAM",
+                                        fontSize = 6.5.sp,
+                                        color = Color(0xFF042615),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                    )
+                                }
                             }
                             if (hostPkWins > 0L) {
                                 PkLiveWinsPictureBadge(
@@ -688,33 +782,33 @@ fun PartyRoomContent(
                                 else activeUsers.firstOrNull { it.userId == seat.guestId }?.equippedFrameId ?: ""
                             PartySeatNode(
                                 seat = seat,
+                                resolvedAvatarUrl = resolveSeatAvatar(seat),
                                 displayNumber = (seat.seatIndex + 2).toInt(),
                                 isCrown = true,
-                                isHostOrMod = isHost || isMod,
+                                isHostOrMod = isHost,
                                 isCurrentUser = seat.guestId == currentUser.userId,
+                                hasCameraPermission = hasCameraPermission,
                                 frameId = seatFrameId,
                                 onTap = {
                                     handleSeatTap(
                                         seat = seat,
                                         isHost = isHost,
-                                        isMod = isMod,
                                         mySeat = mySeat,
+                                        hasSeatApproval = hasSeatApproval,
                                         currentUserId = currentUser.userId,
                                         onJoinSeat = onJoinSeat,
-                                        onVacateSeat = onVacateSeat,
-                                        onInviteSeat = onInviteSeat,
-                                        onToggleSeatLock = onToggleSeatLock,
-                                        onGiftSeatGuest = { s ->
-                                            onGiftUser(s.guestId, s.guestName, s.guestAvatarUrl)
-                                        }
+                                        onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
+                                        onOpenSeatActions = { selectedSeatId = it }
                                     )
                                 },
-                                onToggleMic = { onToggleSeatMic(seat.id, !seat.micMuted) },
+                                onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
+                                onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
                                 onGiftSeat = {
-                                    if (seat.guestId.isNotBlank()) {
-                                        onGiftUser(seat.guestId, seat.guestName, seat.guestAvatarUrl)
+                                    if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
+                                        onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
                                     }
-                                }
+                                },
+                                cameraPreviewContent = cameraPreviewContent
                             )
                         }
                     }
@@ -738,44 +832,45 @@ fun PartyRoomContent(
                             ) {
                                 PartySeatNode(
                                     seat = seat,
+                                    resolvedAvatarUrl = resolveSeatAvatar(seat),
                                     displayNumber = (seat.seatIndex + 2).toInt(),
                                     isCrown = true,
                                     circleSizeOverride = secondRowCircleSize,
-                                    isHostOrMod = isHost || isMod,
+                                    isHostOrMod = isHost,
                                     isCurrentUser = seat.guestId == currentUser.userId,
+                                    hasCameraPermission = hasCameraPermission,
                                     frameId = seatFrameId,
                                     onTap = {
                                         handleSeatTap(
                                             seat = seat,
                                             isHost = isHost,
-                                            isMod = isMod,
                                             mySeat = mySeat,
+                                            hasSeatApproval = hasSeatApproval,
                                             currentUserId = currentUser.userId,
                                             onJoinSeat = onJoinSeat,
-                                            onVacateSeat = onVacateSeat,
-                                            onInviteSeat = onInviteSeat,
-                                            onToggleSeatLock = onToggleSeatLock,
-                                            onGiftSeatGuest = { s ->
-                                                onGiftUser(s.guestId, s.guestName, s.guestAvatarUrl)
-                                            }
+                                            onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
+                                            onOpenSeatActions = { selectedSeatId = it }
                                         )
                                     },
-                                    onToggleMic = { onToggleSeatMic(seat.id, !seat.micMuted) },
+                                    onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
+                                    onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
                                     onGiftSeat = {
-                                        if (seat.guestId.isNotBlank()) {
-                                            onGiftUser(seat.guestId, seat.guestName, seat.guestAvatarUrl)
+                                        if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
+                                            onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
                                         }
-                                    }
+                                    },
+                                    cameraPreviewContent = cameraPreviewContent
                                 )
                             }
                         }
                     }
                 }
 
-                // Section indicator pill showing Crown + Regular seats breakdown
+                // Section indicator pill + 1-by-1 Seat Lock Manager button for Host/Mod
                 Spacer(modifier = Modifier.height(5.dp))
-                Box(
-                    contentAlignment = Alignment.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Surface(
@@ -785,16 +880,113 @@ fun PartyRoomContent(
                     ) {
                         Text(
                             text = if (lowerSeats.isEmpty()) {
-                                "$crownCount Crown Seats • ${seats.size} Seat Audio Room"
+                                "$crownCount Crown Seats • 60m Crown=+${platformSettings.partyHourlyRewardCoins}c"
                             } else {
-                                "$crownCount Crown Seats • ${lowerSeats.size} Guest Seats (${seats.size} Total)"
+                                "$crownCount Crown • ${lowerSeats.size} Guest • 60m Crown=+${platformSettings.partyHourlyRewardCoins}c"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFE7D9FF),
-                            fontSize = 9.sp,
+                            fontSize = 8.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
+                    }
+                    if (isHost) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            color = if (lockedSeatsCount > 0) CoralPulse.copy(alpha = 0.28f) else Color(0x66271A46),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .border(
+                                    1.dp,
+                                    if (lockedSeatsCount > 0) CoralPulse.copy(alpha = 0.75f) else StarGold.copy(alpha = 0.45f),
+                                    RoundedCornerShape(50)
+                                )
+                                .clip(RoundedCornerShape(50))
+                                .clickable { showSeatLockManagerSheet = true }
+                                .testTag("party_manage_seat_locks_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (lockedSeatsCount > 0) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                    contentDescription = "Manage individual seat locks",
+                                    tint = if (lockedSeatsCount > 0) StarGold else Color.White,
+                                    modifier = Modifier.size(10.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = if (lockedSeatsCount > 0) "Seat Locks ($lockedSeatsCount)" else "Seat Locks",
+                                    fontSize = 8.5.sp,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!isHost) {
+                    val reqStatus = myCall?.callStatus ?: "ENDED"
+                    val showStatusPill = mySeat != null || reqStatus == "RINGING" || reqStatus == "REJECTED"
+                    if (showStatusPill) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Surface(
+                                color = when {
+                                    mySeat != null -> EmeraldLive.copy(alpha = 0.22f)
+                                    reqStatus == "RINGING" -> StarGold.copy(alpha = 0.22f)
+                                    else -> CoralPulse.copy(alpha = 0.24f)
+                                },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .border(
+                                        0.8.dp,
+                                        when {
+                                            mySeat != null -> EmeraldLive.copy(alpha = 0.65f)
+                                            reqStatus == "RINGING" -> StarGold.copy(alpha = 0.7f)
+                                            else -> CoralPulse.copy(alpha = 0.7f)
+                                        },
+                                        RoundedCornerShape(50)
+                                    )
+                                    .testTag("party_guest_seat_status_pill")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            mySeat != null -> "On Seat • Tap any open Upper or Lower seat to switch"
+                                            reqStatus == "RINGING" -> "Seat/Call Request Sent • Waiting Host Approve/Reject"
+                                            else -> "Host Rejected • Tap seat or Call to request again"
+                                        },
+                                        fontSize = 8.5.sp,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (reqStatus == "RINGING" && mySeat == null) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Cancel",
+                                            fontSize = 8.5.sp,
+                                            color = CoralPulse,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier
+                                                .clickable { onCutAudioCall(currentUser.userId) }
+                                                .testTag("party_cancel_seat_request_button")
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -822,34 +1014,34 @@ fun PartyRoomContent(
                                     ) {
                                         PartySeatNode(
                                             seat = seat,
+                                            resolvedAvatarUrl = resolveSeatAvatar(seat),
                                             displayNumber = (seat.seatIndex + 2).toInt(),
                                             isCrown = false,
                                             circleSizeOverride = compactGuestSize,
-                                            isHostOrMod = isHost || isMod,
+                                            isHostOrMod = isHost,
                                             isCurrentUser = seat.guestId == currentUser.userId,
+                                            hasCameraPermission = hasCameraPermission,
                                             frameId = seatFrameId,
                                             onTap = {
                                                 handleSeatTap(
                                                     seat = seat,
                                                     isHost = isHost,
-                                                    isMod = isMod,
                                                     mySeat = mySeat,
+                                                    hasSeatApproval = hasSeatApproval,
                                                     currentUserId = currentUser.userId,
                                                     onJoinSeat = onJoinSeat,
-                                                    onVacateSeat = onVacateSeat,
-                                                    onInviteSeat = onInviteSeat,
-                                                    onToggleSeatLock = onToggleSeatLock,
-                                                    onGiftSeatGuest = { s ->
-                                                        onGiftUser(s.guestId, s.guestName, s.guestAvatarUrl)
-                                                    }
+                                                    onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
+                                                    onOpenSeatActions = { selectedSeatId = it }
                                                 )
                                             },
-                                            onToggleMic = { onToggleSeatMic(seat.id, !seat.micMuted) },
+                                            onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
+                                            onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
                                             onGiftSeat = {
-                                                if (seat.guestId.isNotBlank()) {
-                                                    onGiftUser(seat.guestId, seat.guestName, seat.guestAvatarUrl)
+                                                if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
+                                                    onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
                                                 }
-                                            }
+                                            },
+                                            cameraPreviewContent = cameraPreviewContent
                                         )
                                     }
                                 }
@@ -869,13 +1061,13 @@ fun PartyRoomContent(
                 room = room,
                 audioCalls = audioCalls,
                 currentUser = currentUser,
-                isHostOrMod = isHost || isMod,
+                isHost = isHost,
                 hostMicMuted = hostMicMuted,
                 localMicLevel = localMicLevel,
                 onToggleHostMic = onToggleHostMic,
                 onSetCallOnAir = onSetAudioCallOnAir,
                 onToggleCallerMic = onToggleAudioCallMic,
-                onCutCall = onCutAudioCall,
+                onCutCall = handleCutOrRejectCall,
                 onOpenCallManager = onOpenCallManager,
                 modifier = Modifier.padding(bottom = 6.dp)
             )
@@ -952,7 +1144,7 @@ fun PartyRoomContent(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = room.streamIntroduction.ifBlank {
-                                        "${room.title} • Tap any open seat to join!"
+                                        "${room.title} • Tap any open seat to sit or switch seats!"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     fontSize = 10.sp,
@@ -966,8 +1158,16 @@ fun PartyRoomContent(
                         PartyChatRow(
                             msg = msg,
                             currentUserId = currentUser.userId,
+                            canKickSender = isHost &&
+                                msg.senderId.isNotBlank() &&
+                                msg.senderId != currentUser.userId &&
+                                msg.senderId != room.hostId &&
+                                msg.messageType != "SYSTEM",
                             onGiftSender = { senderId, senderName, senderAvatar ->
                                 onGiftUser(senderId, senderName, senderAvatar)
+                            },
+                            onKickSender = { senderId, senderName ->
+                                onOpenKickUser(senderId, senderName)
                             }
                         )
                     }
@@ -1113,21 +1313,20 @@ fun PartyRoomContent(
                         val micIsMuted = when {
                             isHost -> hostMicMuted
                             mySeat != null -> mySeat.micMuted
+                            myCall != null -> myCall.micMuted
                             else -> true
                         }
                         PartyDockButton(
                             onClick = {
-                                when {
-                                    isHost -> onToggleHostMic()
-                                    mySeat != null -> onToggleSeatMic(mySeat.id, !mySeat.micMuted)
-                                    joinableSeat != null -> onJoinSeat(joinableSeat.id)
+                                if (isHost) {
+                                    onToggleHostMic()
                                 }
                             },
                             tint = if (!micIsMuted && (isHost || mySeat != null)) Color(0x5520D47A) else Color(0x881F1638)
                         ) {
                             Icon(
                                 imageVector = if (micIsMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                                contentDescription = "Microphone",
+                                contentDescription = if (isHost) "Host Microphone" else "Mic controlled by Host",
                                 tint = if (micIsMuted) Color.White else EmeraldLive,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -1143,13 +1342,13 @@ fun PartyRoomContent(
                     item(key = "dock_controls") {
                         PartyDockButton(
                             onClick = {
-                                if (isHost || isMod) onOpenControls() else onOpenReport()
+                                if (isHost) onOpenControls() else onOpenReport()
                             },
                             testTag = "room_mod_controls_button"
                         ) {
                             Icon(
-                                imageVector = if (isHost || isMod) Icons.Filled.GridView else Icons.Filled.Flag,
-                                contentDescription = if (isHost || isMod) "Room controls" else "Report room",
+                                imageVector = if (isHost) Icons.Filled.GridView else Icons.Filled.Flag,
+                                contentDescription = if (isHost) "Host controls" else "Report room",
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -1160,18 +1359,56 @@ fun PartyRoomContent(
                         item(key = "dock_seat") {
                             PartyDockButton(
                                 onClick = {
-                                    if (mySeat != null) {
-                                        onVacateSeat(mySeat.id)
-                                    } else if (joinableSeat != null) {
-                                        onJoinSeat(joinableSeat.id)
+                                    when {
+                                        mySeat != null -> onVacateSeat(mySeat.id)
+                                        hasSeatApproval && joinableSeat != null -> onJoinSeat(joinableSeat.id)
+                                        myCall?.callStatus == "RINGING" -> onCutAudioCall(currentUser.userId)
+                                        else -> {
+                                            val target = joinableSeat
+                                            onRequestAudioCall(target?.id.orEmpty(), target?.seatIndex ?: -1L)
+                                        }
                                     }
                                 },
-                                tint = if (mySeat != null) EmeraldLive.copy(alpha = 0.35f) else Color(0x881F1638),
+                                tint = when {
+                                    mySeat != null -> EmeraldLive.copy(alpha = 0.35f)
+                                    myCall?.callStatus == "RINGING" -> StarGold.copy(alpha = 0.35f)
+                                    else -> Color(0x881F1638)
+                                },
                                 testTag = if (mySeat != null) "leave_call_button" else "join_call_button"
                             ) {
                                 ArmchairSeatIcon(
                                     hasCrown = false,
-                                    tint = if (mySeat != null) EmeraldLive else Color.White,
+                                    tint = when {
+                                        mySeat != null -> EmeraldLive
+                                        myCall?.callStatus == "RINGING" -> StarGold
+                                        else -> Color.White
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (isHost) {
+                        val cameraOn = room.hostCameraEnabled
+                        item(key = "dock_video_cam") {
+                            PartyDockButton(
+                                onClick = {
+                                    if (cameraOn) {
+                                        onToggleHostCamera()
+                                    } else if (!hasCameraPermission) {
+                                        onRequestCameraPermission()
+                                    } else {
+                                        onToggleHostCamera()
+                                    }
+                                },
+                                tint = if (cameraOn) EmeraldLive.copy(alpha = 0.35f) else Color(0x881F1638),
+                                testTag = "party_camera_toggle_button"
+                            ) {
+                                Icon(
+                                    imageVector = if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                                    contentDescription = if (cameraOn) "Turn Camera Off" else "Turn Camera On",
+                                    tint = if (cameraOn) EmeraldLive else Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -1179,7 +1416,7 @@ fun PartyRoomContent(
                     }
 
                     item(key = "dock_cam_share") {
-                        if (isHost && !isVoiceParty && hasStreamPermissions) {
+                        if (isHost && ((!isVoiceParty && hasStreamPermissions) || (room.hostCameraEnabled && hasCameraPermission))) {
                             PartyDockButton(onClick = onToggleCameraFlip) {
                                 Icon(Icons.Filled.Cameraswitch, contentDescription = "Switch camera", tint = Color.White, modifier = Modifier.size(16.dp))
                             }
@@ -1203,14 +1440,14 @@ fun PartyRoomContent(
                         ) {
                             PartyDockButton(
                                 onClick = {
-                                    if (isHost || isMod) {
+                                    if (isHost) {
                                         onOpenCallManager()
                                     } else {
                                         val st = myCall?.callStatus
                                         if (st == "RINGING" || st == "ON_AIR" || st == "HOLD") {
                                             onCutAudioCall(currentUser.userId)
                                         } else {
-                                            onRequestAudioCall()
+                                            onRequestAudioCall("", -1L)
                                         }
                                     }
                                 },
@@ -1223,7 +1460,7 @@ fun PartyRoomContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Call,
-                                    contentDescription = if (isHost || isMod) "Manage Audio Calls" else "Call Host",
+                                    contentDescription = if (isHost) "Manage Audio Calls" else "Call Host",
                                     tint = if (myCall?.callStatus == "ON_AIR") EmeraldLive else Color.White,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1334,46 +1571,442 @@ fun PartyRoomContent(
             }
         }
     }
+
+    val activeSheetSeat = selectedSeatId?.let { id -> seats.firstOrNull { it.id == id } }
+    if (activeSheetSeat != null) {
+        val seatIsLocked = activeSheetSeat.seatStatus == "LOCKED"
+        val seatIsOccupied = activeSheetSeat.seatStatus == "OCCUPIED"
+        val seatIsMine = seatIsOccupied && activeSheetSeat.guestId == currentUser.userId
+        val seatAvatar = resolveSeatAvatar(activeSheetSeat)
+        ModalBottomSheet(
+            onDismissRequest = { selectedSeatId = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF1A1130),
+            dragHandle = null
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (seatIsOccupied) {
+                            UserAvatar(
+                                avatarUrl = seatAvatar,
+                                displayName = activeSheetSeat.guestName,
+                                size = 34.dp,
+                                online = true
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Column {
+                            Text(
+                                text = if (seatIsOccupied) {
+                                    "${activeSheetSeat.guestName} • Seat #${activeSheetSeat.seatIndex + 2}"
+                                } else {
+                                    "Seat #${activeSheetSeat.seatIndex + 2} (${activeSheetSeat.seatStatus})"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val seatMeta = buildString {
+                                if (activeSheetSeat.seatIndex < crownCount) append("Crown Seat • 60m = +${platformSettings.partyHourlyRewardCoins} Coins")
+                                else append("Guest Seat")
+                                if (seatIsOccupied) {
+                                    append(if (activeSheetSeat.micMuted) " • Mic OFF" else " • Mic ON")
+                                    append(if (activeSheetSeat.cameraEnabled) " • Cam ON" else " • Cam OFF")
+                                }
+                            }
+                            Text(
+                                text = seatMeta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StarGold
+                            )
+                        }
+                    }
+                    IconButton(onClick = { selectedSeatId = null }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                if (seatIsMine && !isHost) {
+                    Surface(
+                        color = Color(0xFF261C42),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(10.dp)
+                        ) {
+                            Text(
+                                text = "Mic & Camera Controlled by Host (${room.hostName})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StarGold,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Mic: ${if (activeSheetSeat.micMuted) "Muted" else "ON"} • Camera: ${if (activeSheetSeat.cameraEnabled) "ON" else "OFF"} • Tap any open Upper Crown or Lower Guest seat to switch seats.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFD6CFF0)
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onVacateSeat(activeSheetSeat.id)
+                            selectedSeatId = null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .testTag("seat_sheet_leave_button")
+                    ) {
+                        Text("Leave Seat", color = CoralPulse)
+                    }
+                } else if (isHost) {
+                    if (!seatIsOccupied && ringingCalls.isNotEmpty()) {
+                        val nextCaller = ringingCalls.first()
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = {
+                                    onAttendAudioCall(nextCaller.copy(requestedSeatId = activeSheetSeat.id, requestedSeatIndex = activeSheetSeat.seatIndex))
+                                    selectedSeatId = null
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldLive),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .testTag("seat_sheet_approve_caller_button")
+                            ) {
+                                Text("Approve ${nextCaller.callerName}", color = Color(0xFF042615), fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onRejectAudioCall(nextCaller.callerId, nextCaller.callerName)
+                                    selectedSeatId = null
+                                },
+                                modifier = Modifier
+                                    .weight(0.75f)
+                                    .height(40.dp)
+                                    .testTag("seat_sheet_reject_caller_button")
+                            ) {
+                                Text("Reject", color = CoralPulse, maxLines = 1)
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (activeSheetSeat.seatStatus == "OPEN") {
+                            Button(
+                                onClick = {
+                                    val sId = activeSheetSeat.id
+                                    selectedSeatId = null
+                                    onInviteSeat(sId)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .testTag("seat_sheet_invite_button")
+                            ) {
+                                Text("Invite Guest", maxLines = 1)
+                            }
+                        }
+                        if (!seatIsOccupied) {
+                            OutlinedButton(
+                                onClick = {
+                                    onToggleSeatLock(activeSheetSeat.id, !seatIsLocked)
+                                    selectedSeatId = null
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .testTag("seat_sheet_lock_toggle")
+                            ) {
+                                Icon(if (seatIsLocked) Icons.Filled.LockOpen else Icons.Filled.Lock, contentDescription = null, tint = StarGold, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (seatIsLocked) "Unlock Seat" else "Lock Seat", color = Color.White, maxLines = 1)
+                            }
+                        }
+                    }
+                    if (seatIsOccupied) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = {
+                                    onToggleSeatMic(activeSheetSeat.id, !activeSheetSeat.micMuted)
+                                    selectedSeatId = null
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (activeSheetSeat.micMuted) EmeraldLive else CoralPulse
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .testTag("seat_sheet_mic_toggle")
+                            ) {
+                                Text(if (activeSheetSeat.micMuted) "Unmute Mic" else "Mute Mic", maxLines = 1)
+                            }
+                            Button(
+                                onClick = {
+                                    onToggleSeatCamera(activeSheetSeat.id, !activeSheetSeat.cameraEnabled)
+                                    selectedSeatId = null
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (activeSheetSeat.cameraEnabled) Color(0xFF45396B) else CyanGlow
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .testTag("seat_sheet_cam_toggle")
+                            ) {
+                                Text(
+                                    text = if (activeSheetSeat.cameraEnabled) "Cam OFF" else "Cam ON",
+                                    color = if (activeSheetSeat.cameraEnabled) StarGold else Color(0xFF042615),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onVacateSeat(activeSheetSeat.id)
+                                    selectedSeatId = null
+                                },
+                                modifier = Modifier
+                                    .weight(0.9f)
+                                    .height(40.dp)
+                            ) {
+                                Text("Remove", color = CoralPulse, maxLines = 1)
+                            }
+                        }
+                    }
+                    if (seatIsOccupied && activeSheetSeat.guestId.isNotBlank() && activeSheetSeat.guestId != currentUser.userId && activeSheetSeat.guestId != room.hostId) {
+                        Button(
+                            onClick = {
+                                val targetUid = activeSheetSeat.guestId
+                                val targetName = activeSheetSeat.guestName
+                                selectedSeatId = null
+                                onOpenKickUser(targetUid, targetName)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = CoralPulse),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .testTag("seat_kick_out_user_${activeSheetSeat.guestId}")
+                        ) {
+                            Icon(Icons.Filled.Block, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Kick / Out from Room", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (seatIsOccupied && activeSheetSeat.guestId.isNotBlank() && activeSheetSeat.guestId != currentUser.userId) {
+                        Button(
+                            onClick = {
+                                onGiftUser(activeSheetSeat.guestId, activeSheetSeat.guestName, seatAvatar)
+                                selectedSeatId = null
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = StarGold),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                        ) {
+                            Icon(Icons.Filled.CardGiftcard, contentDescription = null, tint = Color(0xFF1F1200), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Send Gift to ${activeSheetSeat.guestName}", color = Color(0xFF1F1200), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else if (seatIsOccupied && activeSheetSeat.guestId.isNotBlank() && activeSheetSeat.guestId != currentUser.userId) {
+                    Button(
+                        onClick = {
+                            onGiftUser(activeSheetSeat.guestId, activeSheetSeat.guestName, seatAvatar)
+                            selectedSeatId = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = StarGold),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        Icon(Icons.Filled.CardGiftcard, contentDescription = null, tint = Color(0xFF1F1200), modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Send Gift to ${activeSheetSeat.guestName}", color = Color(0xFF1F1200), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Individual 1-by-1 Seat Lock Manager Sheet (lock/unlock any single seat individually)
+    if (showSeatLockManagerSheet && isHost) {
+        ModalBottomSheet(
+            onDismissRequest = { showSeatLockManagerSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF1B1330),
+            contentColor = Color.White,
+            dragHandle = null
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .heightIn(max = 420.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Text(
+                            text = "Individual Seat Lock / Unlock",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Tap any seat below to lock or unlock it one by one ($lockedSeatsCount locked)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StarGold
+                        )
+                    }
+                    IconButton(onClick = { showSeatLockManagerSheet = false }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(max = 320.dp)
+                ) {
+                    items(seats, key = { it.id }) { seat ->
+                        val seatLocked = seat.seatStatus == "LOCKED"
+                        val seatOccupied = seat.seatStatus == "OCCUPIED"
+                        val seatNumber = (seat.seatIndex + 2).toInt()
+                        val isCrownSeat = seat.seatIndex < crownCount
+                        Surface(
+                            color = Color(0xFF261C42),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    0.8.dp,
+                                    when {
+                                        seatLocked -> CoralPulse.copy(alpha = 0.65f)
+                                        seatOccupied -> EmeraldLive.copy(alpha = 0.55f)
+                                        else -> Color.White.copy(alpha = 0.14f)
+                                    },
+                                    RoundedCornerShape(12.dp)
+                                )
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${if (isCrownSeat) "Crown" else "Guest"} Seat #$seatNumber",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = when {
+                                            seatLocked -> "Locked (No guest can join)"
+                                            seatOccupied -> "Occupied by ${seat.guestName}"
+                                            seat.seatStatus == "INVITED" -> "Invited: ${seat.guestName}"
+                                            else -> "Open"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = when {
+                                            seatLocked -> CoralPulse
+                                            seatOccupied -> EmeraldLive
+                                            else -> Color(0xFFC8C0E0)
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = { onToggleSeatLock(seat.id, !seatLocked) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (seatLocked) EmeraldLive else CoralPulse
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .height(30.dp)
+                                        .testTag("seat_manager_toggle_${seat.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (seatLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (seatLocked) "Unlock" else "Lock",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
+@Suppress("UNUSED_PARAMETER")
 private fun handleSeatTap(
     seat: GuestSeat,
     isHost: Boolean,
-    isMod: Boolean,
     mySeat: GuestSeat?,
+    hasSeatApproval: Boolean,
     currentUserId: String,
     onJoinSeat: (String) -> Unit,
-    onVacateSeat: (String) -> Unit,
-    onInviteSeat: (String) -> Unit,
-    onToggleSeatLock: (String, Boolean) -> Unit,
-    onGiftSeatGuest: (GuestSeat) -> Unit = {}
+    onRequestSeatCall: (GuestSeat) -> Unit,
+    onOpenSeatActions: (String) -> Unit
 ) {
     when {
-        seat.seatStatus == "OPEN" && !isHost && mySeat == null -> onJoinSeat(seat.id)
-        seat.seatStatus == "INVITED" && seat.guestId == currentUserId && mySeat == null -> onJoinSeat(seat.id)
-        seat.seatStatus == "OCCUPIED" && seat.guestId == currentUserId -> onVacateSeat(seat.id)
-        seat.seatStatus == "OPEN" && (isHost || isMod) -> onInviteSeat(seat.id)
-        seat.seatStatus == "OCCUPIED" && (isHost || isMod) -> onVacateSeat(seat.id)
-        seat.seatStatus == "OCCUPIED" && seat.guestId.isNotBlank() && seat.guestId != currentUserId -> onGiftSeatGuest(seat)
-        seat.seatStatus == "LOCKED" && (isHost || isMod) -> onToggleSeatLock(seat.id, false)
+        isHost -> onOpenSeatActions(seat.id)
+        seat.seatStatus == "INVITED" && seat.guestId == currentUserId -> onJoinSeat(seat.id)
+        seat.seatStatus == "OPEN" && hasSeatApproval -> onJoinSeat(seat.id)
+        seat.seatStatus == "OPEN" -> onRequestSeatCall(seat)
+        seat.seatStatus == "OCCUPIED" -> onOpenSeatActions(seat.id)
     }
 }
 
 @Composable
 private fun PartySeatNode(
     seat: GuestSeat,
+    resolvedAvatarUrl: String = seat.guestAvatarUrl,
     displayNumber: Int,
     isCrown: Boolean,
     circleSizeOverride: Dp? = null,
     isHostOrMod: Boolean,
     isCurrentUser: Boolean,
+    hasCameraPermission: Boolean = false,
     frameId: String = "",
     onTap: () -> Unit,
     onToggleMic: () -> Unit,
-    onGiftSeat: () -> Unit = {}
+    onToggleLock: () -> Unit = {},
+    onGiftSeat: () -> Unit = {},
+    cameraPreviewContent: @Composable (Modifier) -> Unit = {}
 ) {
     val circleSize: Dp = circleSizeOverride ?: if (isCrown) 44.dp else 36.dp
     val ringColor = when {
+        seat.seatStatus == "OCCUPIED" && seat.cameraEnabled -> CyanGlow
         seat.seatStatus == "OCCUPIED" -> EmeraldLive
         seat.seatStatus == "INVITED" -> StarGold
         seat.seatStatus == "LOCKED" -> CoralPulse.copy(alpha = 0.65f)
@@ -1398,17 +2031,40 @@ private fun PartySeatNode(
             ) {
                 when (seat.seatStatus) {
                     "OCCUPIED" -> {
-                        UserAvatar(
-                            avatarUrl = seat.guestAvatarUrl,
-                            displayName = seat.guestName,
-                            size = circleSize - 3.dp,
-                            online = true,
-                            frameId = frameId
-                        )
+                        if (isCurrentUser && seat.cameraEnabled && hasCameraPermission) {
+                            cameraPreviewContent(
+                                Modifier
+                                    .size(circleSize - 3.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            UserAvatar(
+                                avatarUrl = resolvedAvatarUrl.ifBlank { seat.guestAvatarUrl },
+                                displayName = seat.guestName,
+                                size = circleSize - 3.dp,
+                                online = true,
+                                frameId = frameId
+                            )
+                        }
+                        if (seat.cameraEnabled) {
+                            Surface(
+                                color = EmeraldLive,
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.align(Alignment.TopEnd)
+                            ) {
+                                Text(
+                                    text = "CAM",
+                                    fontSize = 6.sp,
+                                    color = Color(0xFF042615),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 2.5.dp, vertical = 0.5.dp)
+                                )
+                            }
+                        }
                         if (isCurrentUser || isHostOrMod) {
                             Icon(
                                 imageVector = if (seat.micMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                                contentDescription = "Mic",
+                                contentDescription = if (isHostOrMod) "Toggle Mic" else "Mic controlled by Host",
                                 tint = if (seat.micMuted) CoralPulse else EmeraldLive,
                                 modifier = Modifier
                                     .size(13.dp)
@@ -1416,7 +2072,7 @@ private fun PartySeatNode(
                                     .clip(CircleShape)
                                     .background(Color(0xCC0D071A))
                                     .padding(1.5.dp)
-                                    .clickable(onClick = onToggleMic)
+                                    .then(if (isHostOrMod) Modifier.clickable(onClick = onToggleMic) else Modifier)
                             )
                         }
                         if (!isCurrentUser && seat.guestId.isNotBlank()) {
@@ -1459,6 +2115,23 @@ private fun PartySeatNode(
                         )
                     }
                 }
+            }
+            if (isHostOrMod && seat.seatStatus != "OCCUPIED") {
+                val locked = seat.seatStatus == "LOCKED"
+                Icon(
+                    imageVector = if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                    contentDescription = if (locked) "Unlock seat #$displayNumber" else "Lock seat #$displayNumber",
+                    tint = if (locked) Color.White else StarGold,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .align(Alignment.TopEnd)
+                        .clip(CircleShape)
+                        .background(if (locked) CoralPulse else Color(0xCC1B1233))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                        .padding(2.dp)
+                        .clickable(onClick = onToggleLock)
+                        .testTag("seat_lock_toggle_${seat.id}")
+                )
             }
         }
 
@@ -1573,7 +2246,9 @@ private fun ArmchairSeatIcon(
 private fun PartyChatRow(
     msg: LiveMessage,
     currentUserId: String = "",
-    onGiftSender: (senderId: String, senderName: String, senderAvatar: String) -> Unit = { _, _, _ -> }
+    canKickSender: Boolean = false,
+    onGiftSender: (senderId: String, senderName: String, senderAvatar: String) -> Unit = { _, _, _ -> },
+    onKickSender: (senderId: String, senderName: String) -> Unit = { _, _ -> }
 ) {
     val canGiftSender = msg.senderId.isNotBlank() &&
         msg.senderId != currentUserId &&
@@ -1664,6 +2339,14 @@ private fun PartyChatRow(
                             onClick = { onGiftSender(msg.senderId, msg.senderName, msg.senderAvatarUrl) }
                         )
                     }
+                    if (canKickSender) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        PartyMessageKickPill(
+                            msgId = msg.id,
+                            senderName = msg.senderName,
+                            onClick = { onKickSender(msg.senderId, msg.senderName) }
+                        )
+                    }
                 }
             }
         }
@@ -1700,9 +2383,42 @@ private fun PartyChatRow(
                             onClick = { onGiftSender(msg.senderId, msg.senderName, msg.senderAvatarUrl) }
                         )
                     }
+                    if (canKickSender) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        PartyMessageKickPill(
+                            msgId = msg.id,
+                            senderName = msg.senderName,
+                            onClick = { onKickSender(msg.senderId, msg.senderName) }
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PartyMessageKickPill(
+    msgId: String,
+    senderName: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = CoralPulse.copy(alpha = 0.24f),
+        shape = RoundedCornerShape(50),
+        modifier = Modifier
+            .border(1.dp, CoralPulse.copy(alpha = 0.65f), RoundedCornerShape(50))
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .testTag("kick_party_message_$msgId")
+    ) {
+        Text(
+            text = "Out",
+            color = CoralPulse,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }
 

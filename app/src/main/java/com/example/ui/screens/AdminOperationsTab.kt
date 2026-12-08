@@ -1633,6 +1633,7 @@ fun AdminRewardsAndReferralsTab(
     var liveRewardInput by remember(settings.liveHourlyRewardCoins) { mutableStateOf(settings.liveHourlyRewardCoins.toString()) }
     var partyRewardInput by remember(settings.partyHourlyRewardCoins) { mutableStateOf(settings.partyHourlyRewardCoins.toString()) }
     var pkRewardInput by remember(settings.pkMissionRewardCoins) { mutableStateOf(settings.pkMissionRewardCoins.toString()) }
+    var liveAutoMinutesInput by remember(settings.liveAutoRewardMinutes) { mutableStateOf(settings.resolvedLiveAutoRewardMinutes().toString()) }
     var requiredMinutesInput by remember(settings.rewardRequiredMinutes) { mutableStateOf(settings.rewardRequiredMinutes.toString()) }
     var bannerTitleInput by remember(settings.rewardBannerTitle) { mutableStateOf(settings.rewardBannerTitle) }
     var bannerSubtitleInput by remember(settings.rewardBannerSubtitle) { mutableStateOf(settings.rewardBannerSubtitle) }
@@ -1644,8 +1645,8 @@ fun AdminRewardsAndReferralsTab(
     var socialShareEnabled by remember(settings.socialShareEnabled) { mutableStateOf(settings.socialShareEnabled) }
     var socialSharePointsInput by remember(settings.socialShareRewardPoints) { mutableStateOf(settings.socialShareRewardPoints.toString()) }
     var socialShareDailyLimitInput by remember(settings.socialShareDailyLimit) { mutableStateOf(settings.socialShareDailyLimit.toString()) }
-    var websiteShareUrlInput by remember(settings.websiteShareUrl) { mutableStateOf(settings.websiteShareUrl) }
-    var apkDownloadUrlInput by remember(settings.apkDownloadUrl) { mutableStateOf(settings.apkDownloadUrl) }
+    var websiteShareUrlInput by remember(settings.websiteShareUrl) { mutableStateOf(settings.resolvedWebsiteShareUrl()) }
+    var apkDownloadUrlInput by remember(settings.apkDownloadUrl) { mutableStateOf(settings.resolvedApkDownloadUrl()) }
 
     var targetUid by remember { mutableStateOf(users.firstOrNull()?.userId.orEmpty()) }
     var testLiveMinutes by remember { mutableStateOf("60") }
@@ -1700,9 +1701,9 @@ fun AdminRewardsAndReferralsTab(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                            value = pkRewardInput,
-                            onValueChange = { pkRewardInput = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("PK Mission Coins") },
+                            value = liveAutoMinutesInput,
+                            onValueChange = { liveAutoMinutesInput = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Live Auto Mins (60m)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -1710,7 +1711,15 @@ fun AdminRewardsAndReferralsTab(
                         OutlinedTextField(
                             value = requiredMinutesInput,
                             onValueChange = { requiredMinutesInput = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("Required Minutes") },
+                            label = { Text("Audio Crown Mins (60m)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = pkRewardInput,
+                            onValueChange = { pkRewardInput = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("PK Coins") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -1826,6 +1835,7 @@ fun AdminRewardsAndReferralsTab(
                                     partyHourlyRewardCoins = (partyRewardInput.toLongOrNull() ?: 1000L).coerceIn(0L, 500_000L),
                                     pkMissionRewardCoins = (pkRewardInput.toLongOrNull() ?: 500L).coerceIn(0L, 500_000L),
                                     rewardRequiredMinutes = (requiredMinutesInput.toLongOrNull() ?: 60L).coerceIn(1L, 360L),
+                                    liveAutoRewardMinutes = (liveAutoMinutesInput.toLongOrNull() ?: 60L).coerceIn(1L, 360L),
                                     rewardBannerTitle = bannerTitleInput.trim().ifBlank { "لائیو ٹاسک لیول کی تفصیلات" },
                                     rewardBannerSubtitle = bannerSubtitleInput.trim().ifBlank { "تفصیلات کے لیے یہاں کلک کریں۔" },
                                     referralBonusUsd = (referralBonusInput.toDoubleOrNull() ?: 25.0).coerceIn(1.0, 5000.0),

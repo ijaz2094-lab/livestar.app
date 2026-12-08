@@ -708,7 +708,13 @@ fun HomeDiscoveryScreen(
                                         color = if (index < 3) StarGold else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.width(30.dp)
                                     )
-                                    UserAvatar(user.avatarUrl, user.displayName, size = 36.dp, online = user.online)
+                                    UserAvatar(
+                                        avatarUrl = user.originalLivePhotoUrl.ifBlank { user.avatarUrl },
+                                        displayName = user.displayName,
+                                        size = 36.dp,
+                                        online = user.online,
+                                        frameId = user.equippedFrameId
+                                    )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(user.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -844,7 +850,14 @@ private fun LiveRoomCard(
             .testTag("live_room_card_${room.id}")
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val cardCoverPhoto = room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl }
+            val hostLiveOrig = activeUsers.firstOrNull { it.userId == room.hostId }
+                ?.let { it.originalLivePhotoUrl.ifBlank { it.avatarUrl } }
+                .orEmpty()
+            val cardCoverPhoto = room.hostCoverPhotoUrl.ifBlank { hostLiveOrig }.ifBlank { room.hostAvatarUrl }
+            val oppLiveOrig = activeUsers.firstOrNull { it.userId == room.pkOpponentId }
+                ?.let { it.originalLivePhotoUrl.ifBlank { it.avatarUrl } }
+                .orEmpty()
+            val oppPhoto = oppLiveOrig.ifBlank { room.pkOpponentAvatarUrl }
             if (room.pkActive && room.pkMode == "VIDEO") {
                 // 50/50 Side-by-Side Video PK Split Preview (Host vs Challenger)
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -880,9 +893,9 @@ private fun LiveRoomCard(
                             .weight(1f)
                             .fillMaxSize()
                     ) {
-                        if (room.pkOpponentAvatarUrl.isNotBlank()) {
+                        if (oppPhoto.isNotBlank()) {
                             AsyncImage(
-                                model = room.pkOpponentAvatarUrl,
+                                model = oppPhoto,
                                 contentDescription = room.pkOpponentName,
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.TopCenter,
@@ -1056,14 +1069,16 @@ private fun LiveRoomCard(
                     .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 if (isParty || room.maxGuestSeats > 2) {
-                    val sampleAvatars = activeUsers.filter { it.avatarUrl.isNotBlank() }.take(2)
+                    val sampleAvatars = activeUsers.filter {
+                        it.userId != room.hostId && (it.originalLivePhotoUrl.isNotBlank() || it.avatarUrl.isNotBlank())
+                    }.take(2)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(bottom = 5.dp)
                     ) {
                         Box(modifier = Modifier.height(26.dp)) {
                             UserAvatar(
-                                avatarUrl = room.hostAvatarUrl,
+                                avatarUrl = hostLiveOrig.ifBlank { room.hostAvatarUrl },
                                 displayName = room.hostName,
                                 size = 26.dp,
                                 online = false,
@@ -1071,7 +1086,7 @@ private fun LiveRoomCard(
                             )
                             sampleAvatars.forEachIndexed { idx, guest ->
                                 UserAvatar(
-                                    avatarUrl = guest.avatarUrl,
+                                    avatarUrl = guest.originalLivePhotoUrl.ifBlank { guest.avatarUrl },
                                     displayName = guest.displayName,
                                     size = 26.dp,
                                     online = false,
@@ -1162,13 +1177,19 @@ private fun FeaturedVideoPkCard(
             .testTag("featured_pk_card_${room.id}")
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val featHostOrig = activeUsers.firstOrNull { it.userId == room.hostId }
+                ?.let { it.originalLivePhotoUrl.ifBlank { it.avatarUrl } }
+                .orEmpty()
+            val featOppOrig = activeUsers.firstOrNull { it.userId == room.pkOpponentId }
+                ?.let { it.originalLivePhotoUrl.ifBlank { it.avatarUrl } }
+                .orEmpty()
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
                 ) {
-                    val leftPhoto = room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl }
+                    val leftPhoto = room.hostCoverPhotoUrl.ifBlank { featHostOrig }.ifBlank { room.hostAvatarUrl }
                     if (leftPhoto.isNotBlank()) {
                         AsyncImage(
                             model = leftPhoto,
@@ -1196,9 +1217,10 @@ private fun FeaturedVideoPkCard(
                         .weight(1f)
                         .fillMaxSize()
                 ) {
-                    if (room.pkOpponentAvatarUrl.isNotBlank()) {
+                    val rightPhoto = featOppOrig.ifBlank { room.pkOpponentAvatarUrl }
+                    if (rightPhoto.isNotBlank()) {
                         AsyncImage(
-                            model = room.pkOpponentAvatarUrl,
+                            model = rightPhoto,
                             contentDescription = room.pkOpponentName,
                             contentScale = ContentScale.Crop,
                             alignment = Alignment.TopCenter,

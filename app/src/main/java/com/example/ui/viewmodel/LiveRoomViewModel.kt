@@ -12,6 +12,7 @@ import com.example.data.model.LuckyPlayRecord
 import com.example.data.model.LuckyPlayResult
 import com.example.data.model.PkBattleRecord
 import com.example.data.model.PlatformSettings
+import com.example.data.model.RoomKickOption
 import com.example.data.model.RoomMoreOptions
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
@@ -50,6 +51,12 @@ class LiveRoomViewModel(
 
     private val _latestEndedPkRecord = MutableStateFlow<PkBattleRecord?>(null)
     val latestEndedPkRecord: StateFlow<PkBattleRecord?> = _latestEndedPkRecord.asStateFlow()
+
+    private val _claimingVisitorBox = MutableStateFlow(false)
+    val claimingVisitorBox: StateFlow<Boolean> = _claimingVisitorBox.asStateFlow()
+
+    private val _latestVisitorBoxCoins = MutableStateFlow<Long?>(null)
+    val latestVisitorBoxCoins: StateFlow<Long?> = _latestVisitorBoxCoins.asStateFlow()
 
     private var lastSeenGiftId: String? = null
     private var lastSeenEntryId: String? = null
@@ -137,6 +144,27 @@ class LiveRoomViewModel(
         _latestEndedPkRecord.value = null
     }
 
+    fun clearVisitorBoxCelebration() {
+        _latestVisitorBoxCoins.value = null
+    }
+
+    fun claimVisitorWatchBox(onClaimed: () -> Unit = {}) {
+        if (_claimingVisitorBox.value) return
+        viewModelScope.launch {
+            _claimingVisitorBox.value = true
+            walletRepo.claimVisitorWatchBox(roomId)
+                .onSuccess { awardedCoins ->
+                    _latestVisitorBoxCoins.value = awardedCoins
+                    _actionMessage.value = "40-Coin Box Opened! +$awardedCoins Coins added!"
+                    onClaimed()
+                }
+                .onFailure { err ->
+                    _actionMessage.value = err.localizedMessage ?: "Stay 5 minutes to open this 40-Coin Box"
+                }
+            _claimingVisitorBox.value = false
+        }
+    }
+
     fun onEnterRoom(isHost: Boolean, enteringUser: UserProfile? = null) {
         if (!isHost) {
             viewModelScope.launch {
@@ -188,9 +216,17 @@ class LiveRoomViewModel(
         }
     }
 
-    fun recordHostStreamMinute(isPartyRoom: Boolean) {
+    fun recordHostStreamMinute(isPartyRoom: Boolean, settings: PlatformSettings = PlatformSettings()) {
         viewModelScope.launch {
-            walletRepo.recordHostStreamMinute(isPartyRoom = isPartyRoom, minutesToAdd = 1L)
+            walletRepo.recordHostStreamMinute(
+                isPartyRoom = isPartyRoom,
+                minutesToAdd = 1L,
+                settings = settings
+            ).onSuccess { outcome ->
+                if (outcome.message.isNotBlank()) {
+                    _actionMessage.value = outcome.message
+                }
+            }
         }
     }
 
@@ -228,16 +264,16 @@ class LiveRoomViewModel(
                     _latestLuckyResult.value = result
                     when {
                         result.fromBag -> {
-                            _actionMessage.value = "Sent ${result.quantity}x ${result.giftName} from your Back-Gift Bag!"
+                            _actionMessage.value = "✦ Vault Drop! Unleashed ${result.quantity}x ${result.giftName} upon $recipientName ✨"
                         }
                         result.returnCoins > 0L && result.backGiftName.isNotBlank() -> {
-                            _actionMessage.value = "Lucky Win! +${result.returnCoins} Coins & +1 Back Gift (${result.backGiftName}) added to Bag!"
+                            _actionMessage.value = "✦ Radiant Jackpot! Won +${result.returnCoins} Coins & +1 ${result.backGiftName} vaulted to Bag ✨"
                         }
                         result.returnCoins > 0L -> {
-                            _actionMessage.value = "Lucky Win! +${result.returnCoins} Coins returned (${result.multiplierLabel})"
+                            _actionMessage.value = "✦ Lucky Fortune! Won +${result.returnCoins} Coins (${result.multiplierLabel}) ✨"
                         }
                         result.backGiftName.isNotBlank() -> {
-                            _actionMessage.value = "Back Gift Won! +1 ${result.backGiftName} added to your Bag!"
+                            _actionMessage.value = "✦ Vault Surprise! +1 ${result.backGiftName} unlocked in your Bag 🎁"
                         }
                     }
                 }
@@ -343,7 +379,24 @@ class LiveRoomViewModel(
     fun toggleSeatLock(seatId: String, lock: Boolean) {
         viewModelScope.launch {
             roomRepo.toggleSeatLock(roomId, seatId, lock)
+                .onSuccess {
+                    _actionMessage.value = if (lock) "Seat locked" else "Seat unlocked"
+                }
                 .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to update seat" }
+        }
+    }
+
+    fun toggleAllSeatsLock(seats: List<GuestSeat>, lock: Boolean) {
+        viewModelScope.launch {
+            roomRepo.toggleAllSeatsLock(roomId, seats, lock)
+                .onSuccess { count ->
+                    _actionMessage.value = when {
+                        count == 0 -> if (lock) "No open seats to lock" else "No locked seats to unlock"
+                        lock -> "Locked $count open seat(s)"
+                        else -> "Unlocked $count seat(s)"
+                    }
+                }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to update seats" }
         }
     }
 
@@ -354,33 +407,71 @@ class LiveRoomViewModel(
         }
     }
 
+    fun toggleSeatCamera(seatId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            roomRepo.toggleSeatCamera(roomId, seatId, enabled)
+                .onSuccess {
+                    _actionMessage.value = if (enabled) "Seat video camera ON" else "Seat video camera OFF"
+                }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to toggle seat camera" }
+        }
+    }
+
     fun updateHostMicMuted(muted: Boolean) {
         viewModelScope.launch {
             roomRepo.updateHostMicMuted(roomId, muted)
         }
     }
 
-    fun requestAudioCall(caller: UserProfile) {
+    fun updateHostCameraEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            roomRepo.requestAudioCall(roomId, caller)
-                .onSuccess { _actionMessage.value = "Calling host... waiting for host to attend." }
-                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to place audio call" }
+            roomRepo.updateHostCameraEnabled(roomId, enabled)
+                .onSuccess {
+                    _actionMessage.value = if (enabled) "Host camera ON" else "Host camera OFF"
+                }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to toggle camera" }
+        }
+    }
+
+    fun requestAudioCall(
+        caller: UserProfile,
+        requestedSeatId: String = "",
+        requestedSeatIndex: Long = -1L
+    ) {
+        viewModelScope.launch {
+            roomRepo.requestAudioCall(roomId, caller, requestedSeatId, requestedSeatIndex)
+                .onSuccess {
+                    _actionMessage.value = if (requestedSeatId.isNotBlank()) {
+                        "Call/Seat request sent! Waiting for Host to Approve or Reject."
+                    } else {
+                        "Calling Host... waiting for Host to Approve or Reject."
+                    }
+                }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to place call request" }
         }
     }
 
     fun attendAudioCall(call: LiveAudioCall) {
         viewModelScope.launch {
             roomRepo.attendAudioCall(roomId, call)
-                .onSuccess { _actionMessage.value = "${call.callerName} is now ON AIR" }
-                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to attend call" }
+                .onSuccess { _actionMessage.value = "Approved ${call.callerName}!" }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to approve request" }
         }
     }
 
     fun attendAllRingingCalls() {
         viewModelScope.launch {
             roomRepo.attendAllRingingCalls(roomId, audioCalls.value)
-                .onSuccess { _actionMessage.value = "All incoming calls attended!" }
-                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to attend calls" }
+                .onSuccess { _actionMessage.value = "All incoming requests approved!" }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to approve calls" }
+        }
+    }
+
+    fun rejectAudioCall(callerId: String, callerName: String = "") {
+        viewModelScope.launch {
+            roomRepo.rejectAudioCall(roomId, callerId, callerName)
+                .onSuccess { _actionMessage.value = "Request rejected" }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to reject request" }
         }
     }
 
@@ -404,7 +495,7 @@ class LiveRoomViewModel(
     fun cutAudioCall(callerId: String) {
         viewModelScope.launch {
             roomRepo.cutAudioCall(roomId, callerId)
-                .onSuccess { _actionMessage.value = "Audio call ended" }
+                .onSuccess { _actionMessage.value = "Call disconnected" }
                 .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to cut call" }
         }
     }
@@ -412,8 +503,8 @@ class LiveRoomViewModel(
     fun cutAllAudioCalls() {
         viewModelScope.launch {
             roomRepo.cutAllAudioCalls(roomId, audioCalls.value)
-                .onSuccess { _actionMessage.value = "All audio calls cut" }
-                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to cut calls" }
+                .onSuccess { _actionMessage.value = "All calls cleared" }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to clear calls" }
         }
     }
 
@@ -430,6 +521,28 @@ class LiveRoomViewModel(
             roomRepo.updateModerationList(roomId, "blockedUserIds", targetUid, true)
                 .onSuccess { _actionMessage.value = "User blocked from room" }
                 .onFailure { _actionMessage.value = it.localizedMessage ?: "Block failed" }
+        }
+    }
+
+    fun kickOrBlockUser(targetUid: String, targetName: String, option: RoomKickOption) {
+        viewModelScope.launch {
+            roomRepo.kickOrBlockUser(roomId, targetUid, targetName, option)
+                .onSuccess {
+                    val clean = targetName.ifBlank { "User" }
+                    _actionMessage.value = "$clean removed (${option.label})"
+                }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to remove user" }
+        }
+    }
+
+    fun allowUserBack(targetUid: String, targetName: String) {
+        viewModelScope.launch {
+            roomRepo.allowUserBack(roomId, targetUid, targetName)
+                .onSuccess {
+                    val clean = targetName.ifBlank { "User" }
+                    _actionMessage.value = "$clean is allowed back"
+                }
+                .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to allow user back" }
         }
     }
 

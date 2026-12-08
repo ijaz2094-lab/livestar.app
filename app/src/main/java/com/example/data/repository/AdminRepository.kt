@@ -213,6 +213,7 @@ class AdminRepository(
                         "liveHourlyRewardCoins" to 2_000L,
                         "partyHourlyRewardCoins" to 1_000L,
                         "pkMissionRewardCoins" to 500L,
+                        "liveAutoRewardMinutes" to 60L,
                         "rewardRequiredMinutes" to 60L,
                         "rewardsEnabled" to true,
                         "rewardBannerTitle" to "لائیو ٹاسک لیول کی تفصیلات",
@@ -240,12 +241,17 @@ class AdminRepository(
             } else if (
                 configSnap.getLong("usdToInrRate") == null ||
                 configSnap.getLong("luckyGiftTasksRewardCoins") == null ||
-                configSnap.getLong("luckyWinChancePercent") == null
+                configSnap.getLong("luckyWinChancePercent") == null ||
+                configSnap.getLong("liveAutoRewardMinutes") == null ||
+                configSnap.getLong("liveAutoRewardMinutes") == 7L
             ) {
                 hasWrites = true
                 batch.update(
                     configRef,
                     mapOf(
+                        "liveAutoRewardMinutes" to (configSnap.getLong("liveAutoRewardMinutes").let {
+                            if (it == null || it <= 0L || it == 7L) 60L else it
+                        }),
                         "minWithdrawalDiamonds" to (configSnap.getLong("minWithdrawalDiamonds") ?: 100_000L),
                         "maxWithdrawalDiamonds" to (configSnap.getLong("maxWithdrawalDiamonds") ?: 100_000L),
                         "usdToInrRate" to (configSnap.getLong("usdToInrRate") ?: 270L),
@@ -1447,6 +1453,7 @@ class AdminRepository(
                     "liveHourlyRewardCoins" to settings.liveHourlyRewardCoins.coerceIn(0L, 100_000L),
                     "partyHourlyRewardCoins" to settings.partyHourlyRewardCoins.coerceIn(0L, 100_000L),
                     "pkMissionRewardCoins" to settings.pkMissionRewardCoins.coerceIn(0L, 100_000L),
+                    "liveAutoRewardMinutes" to settings.liveAutoRewardMinutes.coerceIn(1L, 600L),
                     "rewardRequiredMinutes" to settings.rewardRequiredMinutes.coerceIn(1L, 600L),
                     "rewardsEnabled" to settings.rewardsEnabled,
                     "rewardBannerTitle" to settings.rewardBannerTitle.trim().ifBlank { "لائیو ٹاسک لیول کی تفصیلات" }.take(100),
@@ -1474,12 +1481,8 @@ class AdminRepository(
                     "socialShareEnabled" to settings.socialShareEnabled,
                     "socialShareRewardPoints" to settings.socialShareRewardPoints.coerceIn(1L, 100_000L),
                     "socialShareDailyLimit" to settings.socialShareDailyLimit.coerceIn(1L, 20L),
-                    "websiteShareUrl" to settings.websiteShareUrl.trim().ifBlank {
-                        com.example.data.model.DEFAULT_WEBSITE_SHARE_URL
-                    }.take(300),
-                    "apkDownloadUrl" to settings.apkDownloadUrl.trim().ifBlank {
-                        com.example.data.model.DEFAULT_APK_DOWNLOAD_URL
-                    }.take(300),
+                    "websiteShareUrl" to settings.resolvedWebsiteShareUrl().take(300),
+                    "apkDownloadUrl" to settings.resolvedApkDownloadUrl().take(300),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -1697,15 +1700,17 @@ class AdminRepository(
             if (hostId.isNullOrBlank()) {
                 val hostRef = db.collection("users").document()
                 val newId = hostRef.id
+                val defaultGoldCode = com.example.data.model.generateGoldCodeIdForUid(newId)
                 val cleanStarId = starId.trim().uppercase()
-                    .ifBlank { "LS-H${UUID.randomUUID().toString().take(5).uppercase()}" }
+                    .ifBlank { defaultGoldCode }
                     .take(32)
-                    .let { if (it.length < 3) "LS-$it".padEnd(4, '0') else it }
+                    .let { if (it.length < 3) "GOLD-$it".padEnd(7, '0') else it }
 
                 hostRef.set(
                     mapOf(
                         "userId" to newId,
                         "starId" to cleanStarId,
+                        "goldCodeId" to defaultGoldCode,
                         "displayName" to cleanName,
                         "bio" to bio.trim().take(300),
                         "avatarUrl" to avatarUrl.trim().take(500),
@@ -1807,6 +1812,8 @@ class AdminRepository(
                         "mutedUserIds" to emptyList<String>(),
                         "blockedUserIds" to emptyList<String>(),
                         "moderatorIds" to emptyList<String>(),
+                        "requireHostSeatApproval" to true,
+                        "approvedSeatUserIds" to emptyList<String>(),
                         "startedAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )

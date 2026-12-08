@@ -504,14 +504,21 @@ class WalletAgencyViewModel(
         }
     }
 
-    fun applyReferralCode(currentUser: UserProfile, rawCodeOrLink: String, settings: PlatformSettings) {
+    fun applyReferralCode(
+        currentUser: UserProfile,
+        rawCodeOrLink: String,
+        settings: PlatformSettings,
+        onFinished: (Boolean) -> Unit = {}
+    ) {
         viewModelScope.launch {
             repo.applyReferralCode(currentUser, rawCodeOrLink, settings)
                 .onSuccess { referrerName ->
                     _statusMessage.value = "Linked with $referrerName! Stream live ${settings.referralRequiredMonths} month(s) to unlock $${settings.referralBonusUsd.toInt()}."
+                    onFinished(true)
                 }
                 .onFailure {
-                    _statusMessage.value = it.localizedMessage ?: "Invalid referral code"
+                    _statusMessage.value = it.localizedMessage ?: "Invalid Gold Code ID / referral code"
+                    onFinished(false)
                 }
         }
     }

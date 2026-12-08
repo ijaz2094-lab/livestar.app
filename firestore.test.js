@@ -2576,11 +2576,11 @@ test("Party room seat levels (Lv.5 for 50 seats, Lv.10 for 100 seats) and 1 Live
       gender: "MALE",
     })
   );
-  // Bob = Level 5 user (can open 50-seat Party room, blocked from 100 seats)
+  // Bob = Level 5 male user (can open 50-seat Party room, blocked from 100 seats)
   await assertSucceeds(
     adminDb.collection("users").doc(BOB_UID).set({
       ...validUserPayload(BOB_UID),
-      gender: "FEMALE",
+      gender: "MALE",
       userLevel: 5,
     })
   );
@@ -3025,7 +3025,914 @@ test("Profile Display Name & Username change is free on 1st edit and requires 10
   );
 });
 
+test("Female level-0 exemption for 100-seat rooms, audio seat camera & lock controls, separate Wealth/Live points, and livestar.site.je auto-rewards", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
 
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set({
+    ...validUserPayload(ALICE_UID),
+    gender: "FEMALE",
+    userLevel: 1,
+    coins: 5000,
+    wealthPoints: 0,
+    livePoints: 0,
+  }));
+  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).set({
+    ...validUserPayload(BOB_UID),
+    gender: "MALE",
+    userLevel: 1,
+    coins: 5000,
+    wealthPoints: 0,
+    livePoints: 0,
+  }));
 
+  const makeRoomPayload = (uid, maxSeats) => ({
+    hostId: uid,
+    hostName: uid === ALICE_UID ? "Alice Star" : "Bob Star",
+    hostStarId: uid === ALICE_UID ? "LS-ALICE1" : "LS-BOB1",
+    title: "Grand Audio Party",
+    category: "Music",
+    coverKey: "party",
+    roomType: "PARTY_VOICE",
+    status: "LIVE",
+    viewerCount: 1,
+    totalDiamondsEarned: 0,
+    maxGuestSeats: maxSeats,
+    crownSeatCount: 6,
+    hostCameraEnabled: false,
+    mutedUserIds: [],
+    blockedUserIds: [],
+    moderatorIds: [],
+    startedAt: now,
+    updatedAt: now,
+  });
+
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_male_100").set(makeRoomPayload(BOB_UID, 100))
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_female_100").set(makeRoomPayload(ALICE_UID, 100))
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_female_100").collection("seats").doc("seat_0").set({
+      roomId: "room_female_100",
+      seatIndex: 0,
+      guestId: "",
+      guestName: "",
+      guestAvatarUrl: "",
+      seatStatus: "OPEN",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_female_100").collection("seats").doc("seat_0").update({
+      seatStatus: "LOCKED",
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_female_100").collection("seats").doc("seat_0").update({
+      seatStatus: "OPEN",
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_female_100").update({
+      hostCameraEnabled: true,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_female_100").collection("seats").doc("seat_0").update({
+      guestId: BOB_UID,
+      guestName: "Bob Star",
+      guestAvatarUrl: "data:image/jpeg;base64,/9j/4AAQ",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_female_100").collection("seats").doc("seat_0").update({
+      micMuted: true,
+      cameraEnabled: true,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      coins: 4500,
+      totalGiftsSent: 1,
+      xpPoints: 500,
+      wealthPoints: 500,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("users").doc(ALICE_UID).update({
+      diamonds: 350,
+      totalGiftsReceived: 1,
+      livePoints: 500,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("platform_settings").doc("config").set({
+      defaultAgencyCommissionPercent: 10,
+      platformFeePercent: 20,
+      minWithdrawalDiamonds: 100000,
+      paymentGatewayLabel: "JazzCash • EasyPaisa • Bank • Binance USDT",
+      paymentGatewayEnabled: true,
+      maintenanceMode: false,
+      welcomeCoins: 250,
+      liveHourlyRewardCoins: 2000,
+      partyHourlyRewardCoins: 1000,
+      liveAutoRewardMinutes: 60,
+      rewardRequiredMinutes: 60,
+      socialShareEnabled: true,
+      socialShareRewardPoints: 100,
+      socialShareDailyLimit: 8,
+      websiteShareUrl: "https://livestar.site.je",
+      apkDownloadUrl: "https://livestar.site.je/LiveStar.apk",
+      updatedAt: now,
+    })
+  );
+});
+
+test("Gold Code ID creation, one-time backfill, immutability, and referral binding", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const legacyUid = "legacy_user_03";
+  const legacyDb = testEnv.authenticatedContext(legacyUid).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // New user creates profile with unique Gold Code ID and binds Alice's Gold Code ID
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      ...validUserPayload(ALICE_UID),
+      starId: "GOLD-4829103",
+      goldCodeId: "GOLD-4829103",
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      ...validUserPayload(BOB_UID),
+      starId: "GOLD-7391042",
+      goldCodeId: "GOLD-7391042",
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      referredByUserId: ALICE_UID,
+      referredByStarId: "GOLD-4829103",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Legacy user created without goldCodeId can backfill it once on login
+  await assertSucceeds(legacyDb.collection("users").doc(legacyUid).set(validUserPayload(legacyUid)));
+  await assertSucceeds(
+    legacyDb.collection("users").doc(legacyUid).update({
+      online: true,
+      goldCodeId: "GOLD-5521984",
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // Owner cannot mutate goldCodeId once set
+  await assertFails(
+    legacyDb.collection("users").doc(legacyUid).update({
+      online: true,
+      goldCodeId: "GOLD-9999999",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).update({
+      online: true,
+      goldCodeId: "GOLD-1111111",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+});
+
+test("Strong tiered level thresholds prevent fast Lv.5 and Lv.10 progression", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  const roomPayload = (seats) => ({
+    hostId: BOB_UID,
+    hostName: "Bob",
+    hostStarId: "GOLD-7391042",
+    hostAvatarUrl: "",
+    title: `${seats}-Seat Arena`,
+    category: "Party",
+    coverKey: "party",
+    roomType: "PARTY_VOICE",
+    status: "LIVE",
+    viewerCount: 1,
+    totalDiamondsEarned: 0,
+    maxGuestSeats: seats,
+    crownSeatCount: 6,
+    mutedUserIds: [],
+    blockedUserIds: [],
+    moderatorIds: [],
+    startedAt: now,
+    updatedAt: now,
+  });
+
+  // Under old weak rules, 25 gifts + 5,000 XP would pass Lv.5; under strong rules it stays DENIED
+  await assertSucceeds(
+    adminDb.collection("users").doc(BOB_UID).set({
+      ...validUserPayload(BOB_UID),
+      gender: "MALE",
+      totalGiftsSent: 25,
+      xpPoints: 5000,
+      wealthPoints: 50000,
+    })
+  );
+  await assertFails(bobDb.collection("live_rooms").doc("room_weak_50").set(roomPayload(50)));
+
+  // Reaching Lv.5 threshold (18,000 XP) unlocks 50-seat room, but 50,000 XP still fails Lv.10 (100 seats)
+  await assertSucceeds(
+    adminDb.collection("users").doc(BOB_UID).update({
+      xpPoints: 18000,
+      wealthPoints: 180000,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(bobDb.collection("live_rooms").doc("room_strong_50").set(roomPayload(50)));
+
+  await assertSucceeds(
+    adminDb.collection("users").doc(BOB_UID).update({
+      xpPoints: 50000,
+      wealthPoints: 500000,
+      updatedAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("live_rooms").doc("room_mid_100").set(roomPayload(100)));
+
+  // Reaching difficult Lv.10 threshold (160,000 XP) unlocks 100-seat room
+  await assertSucceeds(
+    adminDb.collection("users").doc(BOB_UID).update({
+      xpPoints: 160000,
+      wealthPoints: 1600000,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(bobDb.collection("live_rooms").doc("room_strong_100").set(roomPayload(100)));
+});
+
+test("Individual 1-by-1 seat locking and 5-minute 40-coin visitor reward box validation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
+  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).set(validUserPayload(BOB_UID)));
+
+  // Host creates a party audio room with 3 seats
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_audio_seats").set({
+      hostId: ALICE_UID,
+      hostName: "Alice Host",
+      hostStarId: "GOLD-1111111",
+      title: "1-by-1 Lock Room",
+      category: "Party",
+      coverKey: "party",
+      roomType: "PARTY_VOICE",
+      status: "LIVE",
+      viewerCount: 1,
+      totalDiamondsEarned: 0,
+      maxGuestSeats: 3,
+      crownSeatCount: 2,
+      mutedUserIds: [],
+      blockedUserIds: [],
+      moderatorIds: [],
+      startedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  for (let i = 0; i < 3; i++) {
+    await assertSucceeds(
+      aliceDb.collection("live_rooms").doc("room_audio_seats").collection("seats").doc(`seat_${i}`).set({
+        roomId: "room_audio_seats",
+        seatIndex: i,
+        guestId: "",
+        guestName: "",
+        guestAvatarUrl: "",
+        seatStatus: "OPEN",
+        micMuted: false,
+        cameraEnabled: false,
+        updatedAt: now,
+      })
+    );
+  }
+
+  // Host locks ONLY seat_0 and seat_2 individually; seat_1 stays OPEN for Bob to join
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_audio_seats").collection("seats").doc("seat_0").update({
+      seatStatus: "LOCKED",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_audio_seats").collection("seats").doc("seat_2").update({
+      seatStatus: "LOCKED",
+      updatedAt: now,
+    })
+  );
+
+  // Visitor Bob joins seat_1 (unlocked)
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_audio_seats").collection("seats").doc("seat_1").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // Visitor Bob claims 40-Coin Box after 5 minutes (1st claim: 250 -> 290 Coins)
+  const firstClaimMs = 1_765_000_000_000;
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      coins: 290,
+      todayTaskCoins: 40,
+      weeklyTaskCoins: 40,
+      lastRewardDate: "2026-12-06",
+      lastVisitorBoxClaimAtMillis: firstClaimMs,
+      updatedAt: now,
+    })
+  );
+
+  // Immediate repeat claim before 5 minutes (< 295,000ms) fails
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).update({
+      coins: 330,
+      todayTaskCoins: 80,
+      weeklyTaskCoins: 80,
+      lastRewardDate: "2026-12-06",
+      lastVisitorBoxClaimAtMillis: firstClaimMs + 60_000,
+      updatedAt: now,
+    })
+  );
+
+  // Claiming after full 5 minutes (300,000ms) succeeds (290 -> 330 Coins)
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      coins: 330,
+      todayTaskCoins: 80,
+      weeklyTaskCoins: 80,
+      lastRewardDate: "2026-12-06",
+      lastVisitorBoxClaimAtMillis: firstClaimMs + 300_000,
+      updatedAt: now,
+    })
+  );
+
+  // VISITOR_BOX_REWARD wallet transaction ledger succeeds
+  await assertSucceeds(
+    bobDb.collection("transactions").doc("tx_visitor_box_bob").set({
+      userId: BOB_UID,
+      counterpartyId: ALICE_UID,
+      roomId: "room_audio_seats",
+      type: "VISITOR_BOX_REWARD",
+      coinsDelta: 40,
+      diamondsDelta: 0,
+      amountUsd: 0.0,
+      description: "5-Min Room Stay Box (Alice Host): +40 Coins",
+      status: "COMPLETED",
+      createdAt: now,
+    })
+  );
+});
+
+test("Free seat switching and Host timed/permanent kick enforcement (Now, 30m, 24h, Permanent, Allow Back)", async () => {
+  const CHARLIE_UID = "charlie_kick_04";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
+  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).set(validUserPayload(BOB_UID)));
+  await assertSucceeds(charlieDb.collection("users").doc(CHARLIE_UID).set(validUserPayload(CHARLIE_UID)));
+
+  // Host creates a 4-seat audio room
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_switch_kick").set({
+      hostId: ALICE_UID,
+      hostName: "Alice Host",
+      hostStarId: "GOLD-1111111",
+      title: "Switch & Kick Room",
+      category: "Party",
+      coverKey: "party",
+      roomType: "PARTY_VOICE",
+      status: "LIVE",
+      viewerCount: 1,
+      totalDiamondsEarned: 0,
+      maxGuestSeats: 4,
+      crownSeatCount: 2,
+      mutedUserIds: [],
+      blockedUserIds: [],
+      moderatorIds: [],
+      kickedUntilByUser: {},
+      startedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  for (let i = 0; i < 4; i++) {
+    await assertSucceeds(
+      aliceDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc(`seat_${i}`).set({
+        roomId: "room_switch_kick",
+        seatIndex: i,
+        guestId: "",
+        guestName: "",
+        guestAvatarUrl: "",
+        seatStatus: i === 3 ? "LOCKED" : "OPEN",
+        micMuted: false,
+        cameraEnabled: false,
+        updatedAt: now,
+      })
+    );
+  }
+
+  // Bob sits on seat_0, then switches freely to seat_1 (vacating seat_0) and then seat_2 (vacating seat_1)
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_0").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_0").update({
+      guestId: "",
+      guestName: "",
+      guestAvatarUrl: "",
+      seatStatus: "OPEN",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_1").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_1").update({
+      guestId: "",
+      guestName: "",
+      guestAvatarUrl: "",
+      seatStatus: "OPEN",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_2").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // Guest cannot claim a LOCKED seat (seat_3) or another user's OCCUPIED seat (seat_2)
+  await assertFails(
+    charlieDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_3").update({
+      guestId: CHARLIE_UID,
+      guestName: "Charlie",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    charlieDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_2").update({
+      guestId: CHARLIE_UID,
+      guestName: "Charlie",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // Non-host Bob cannot kick Charlie
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_switch_kick").update({
+      kickedUntilByUser: { [CHARLIE_UID]: Date.now() + 1800000 },
+      updatedAt: now,
+    })
+  );
+
+  // Host kicks Bob for 30 minutes and vacates his seat
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_2").update({
+      guestId: "",
+      guestName: "",
+      guestAvatarUrl: "",
+      seatStatus: "OPEN",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_switch_kick").update({
+      kickedUntilByUser: { [BOB_UID]: Date.now() + 30 * 60_000 },
+      updatedAt: now,
+    })
+  );
+
+  // Timed-kicked Bob cannot sit back on an open seat until allowed back or expired
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_0").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // Host extends kick to 24 hours, then permanently blocks Bob, then allows Bob back
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_switch_kick").update({
+      kickedUntilByUser: { [BOB_UID]: Date.now() + 24 * 60 * 60_000 },
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_switch_kick").update({
+      blockedUserIds: [BOB_UID],
+      kickedUntilByUser: {},
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_0").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // Host allows Bob back -> Bob can sit again
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_switch_kick").update({
+      blockedUserIds: [],
+      kickedUntilByUser: {},
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_0").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // Expired timed-kick automatically restores seat access without manual allow-back
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_switch_kick").update({
+      kickedUntilByUser: { [CHARLIE_UID]: Date.now() - 5_000 },
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    charlieDb.collection("live_rooms").doc("room_switch_kick").collection("seats").doc("seat_1").update({
+      guestId: CHARLIE_UID,
+      guestName: "Charlie",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+});
+
+test("Strict Host-only room: unapproved direct seat claim blocked, Call request + Host Approve/Reject, no Moderator/Guest controls, free seat switch once approved", async () => {
+  const CHARLIE_MOD_UID = "charlie_mod_32";
+  const DAVE_UID = "dave_reject_32";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_MOD_UID).firestore();
+  const daveDb = testEnv.authenticatedContext(DAVE_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID)));
+  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).set(validUserPayload(BOB_UID)));
+  await assertSucceeds(charlieDb.collection("users").doc(CHARLIE_MOD_UID).set(validUserPayload(CHARLIE_MOD_UID)));
+  await assertSucceeds(daveDb.collection("users").doc(DAVE_UID).set(validUserPayload(DAVE_UID)));
+
+  // Host creates a strict Host-only party audio room (requireHostSeatApproval: true), with Charlie listed in moderatorIds
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_host_only_32").set({
+      hostId: ALICE_UID,
+      hostName: "Alice Host",
+      hostStarId: "GOLD-1111111",
+      title: "Host Controlled Room",
+      category: "Party",
+      coverKey: "party",
+      roomType: "PARTY_VOICE",
+      status: "LIVE",
+      viewerCount: 1,
+      totalDiamondsEarned: 0,
+      maxGuestSeats: 4,
+      crownSeatCount: 2,
+      mutedUserIds: [],
+      blockedUserIds: [],
+      moderatorIds: [CHARLIE_MOD_UID],
+      requireHostSeatApproval: true,
+      approvedSeatUserIds: [],
+      startedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  for (let i = 0; i < 4; i++) {
+    await assertSucceeds(
+      aliceDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc(`seat_${i}`).set({
+        roomId: "room_host_only_32",
+        seatIndex: i,
+        guestId: "",
+        guestName: "",
+        guestAvatarUrl: "",
+        seatStatus: i === 3 ? "LOCKED" : "OPEN",
+        micMuted: false,
+        cameraEnabled: false,
+        updatedAt: now,
+      })
+    );
+  }
+
+  // 1. Unapproved Bob CANNOT claim an OPEN seat directly
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_0").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // 2. Bob places a Call / Seat request (RINGING) targeting seat_0
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("audio_calls").doc(BOB_UID).set({
+      roomId: "room_host_only_32",
+      callerId: BOB_UID,
+      callerName: "Bob",
+      callerStarId: "LS-2002",
+      callerAvatarUrl: "",
+      callStatus: "RINGING",
+      micMuted: false,
+      hostEnabled: false,
+      requestedSeatId: "seat_0",
+      requestedSeatIndex: 0,
+      requestedAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 3. Moderator Charlie CANNOT approve/reject calls, lock/unlock seats, toggle mic/cam, or kick users
+  await assertFails(
+    charlieDb.collection("live_rooms").doc("room_host_only_32").collection("audio_calls").doc(BOB_UID).update({
+      callStatus: "ON_AIR",
+      hostEnabled: true,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    charlieDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_1").update({
+      seatStatus: "LOCKED",
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    charlieDb.collection("live_rooms").doc("room_host_only_32").update({
+      blockedUserIds: [DAVE_UID],
+      updatedAt: now,
+    })
+  );
+
+  // 4. Host approves Bob: call -> ON_AIR, approvedSeatUserIds includes Bob, and places Bob on seat_0
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_host_only_32").collection("audio_calls").doc(BOB_UID).update({
+      callStatus: "ON_AIR",
+      hostEnabled: true,
+      micMuted: false,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_host_only_32").update({
+      approvedSeatUserIds: [BOB_UID],
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_0").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // 5. Seated Bob CANNOT self-toggle cameraEnabled or micMuted on seat_0 or micMuted on audio_calls
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_0").update({
+      cameraEnabled: true,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_0").update({
+      micMuted: true,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("audio_calls").doc(BOB_UID).update({
+      micMuted: true,
+      updatedAt: now,
+    })
+  );
+
+  // 6. Host CAN turn Bob's seat video camera ON/OFF and mute/unmute Bob's mic
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_0").update({
+      cameraEnabled: true,
+      micMuted: true,
+      updatedAt: now,
+    })
+  );
+
+  // 7. Approved Bob in Audio Room CAN freely switch from upper seat_0 to open lower seat_2 (without changing camera/mic arbitrarily)
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_0").update({
+      guestId: "",
+      guestName: "",
+      guestAvatarUrl: "",
+      seatStatus: "OPEN",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_2").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // Still cannot claim LOCKED seat_3
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_3").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // 8. When Bob leaves his seat and releases approval, he cannot re-sit without requesting Host approval again
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_2").update({
+      guestId: "",
+      guestName: "",
+      guestAvatarUrl: "",
+      seatStatus: "OPEN",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("live_rooms").doc("room_host_only_32").update({
+      approvedSeatUserIds: [],
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_0").update({
+      guestId: BOB_UID,
+      guestName: "Bob",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+
+  // 9. Dave requests Call -> Host Rejects (REJECTED) -> Dave cannot sit directly, can later retry request
+  await assertSucceeds(
+    daveDb.collection("live_rooms").doc("room_host_only_32").collection("audio_calls").doc(DAVE_UID).set({
+      roomId: "room_host_only_32",
+      callerId: DAVE_UID,
+      callerName: "Dave",
+      callerStarId: "LS-4004",
+      callerAvatarUrl: "",
+      callStatus: "RINGING",
+      micMuted: false,
+      hostEnabled: false,
+      requestedSeatId: "seat_1",
+      requestedSeatIndex: 1,
+      requestedAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("live_rooms").doc("room_host_only_32").collection("audio_calls").doc(DAVE_UID).update({
+      callStatus: "REJECTED",
+      hostEnabled: false,
+      micMuted: true,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    daveDb.collection("live_rooms").doc("room_host_only_32").collection("seats").doc("seat_1").update({
+      guestId: DAVE_UID,
+      guestName: "Dave",
+      guestAvatarUrl: "",
+      seatStatus: "OCCUPIED",
+      micMuted: false,
+      cameraEnabled: false,
+      updatedAt: now,
+    })
+  );
+});
 
 

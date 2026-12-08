@@ -16,10 +16,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
@@ -27,7 +33,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,8 +56,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.auth.attemptAutoSignIn
@@ -56,11 +67,14 @@ import com.example.data.auth.onGoogleSignInClicked
 import com.example.ui.theme.CoralPulse
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricViolet
+import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.StarGold
 
 @Composable
 fun AuthScreen(
+    pendingReferralCode: String = "",
+    onPendingReferralCodeChange: (String) -> Unit = {},
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -117,17 +131,19 @@ fun AuthScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 22.dp)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 20.dp)
                 .widthIn(max = 500.dp)
                 .align(Alignment.Center)
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(74.dp)
+                        .size(70.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .background(
                             Brush.linearGradient(listOf(CoralPulse, ElectricViolet))
@@ -138,11 +154,11 @@ fun AuthScreen(
                         imageVector = Icons.Filled.Star,
                         contentDescription = "Live Star emblem",
                         tint = StarGold,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(38.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
                     text = "LIVE STAR",
@@ -158,7 +174,7 @@ fun AuthScreen(
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -170,6 +186,8 @@ fun AuthScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(16.dp))
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()
@@ -180,7 +198,7 @@ fun AuthScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 14.dp)
+                            .padding(bottom = 12.dp)
                     ) {
                         Text(
                             text = errorMessage ?: "",
@@ -237,7 +255,7 @@ fun AuthScreen(
                         )
                     } else {
                         Text(
-                            text = "Continue with Google",
+                            text = "Sign Up / Continue with Google",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -245,12 +263,102 @@ fun AuthScreen(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Sign up or log in with your Google account.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFD0C8EA),
-                    textAlign = TextAlign.Center
-                )
+
+                // Refer System below Google Sign-Up: Enter Friend's Gold Code ID
+                Surface(
+                    color = Color(0xFF1A132D).copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, StarGold.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .testTag("signup_referral_card")
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CardGiftcard,
+                                    contentDescription = null,
+                                    tint = StarGold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Refer System • Gold Code ID",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = StarGold,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            if (pendingReferralCode.isNotBlank()) {
+                                Surface(
+                                    color = EmeraldLive.copy(alpha = 0.22f),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = "Ready to Link",
+                                        fontSize = 10.sp,
+                                        color = EmeraldLive,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = pendingReferralCode,
+                            onValueChange = { raw ->
+                                onPendingReferralCodeChange(raw.take(40))
+                            },
+                            label = { Text("Friend's Gold Code ID (Optional)") },
+                            placeholder = { Text("Enter e.g. 4829103 or GOLD-4829103") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                            trailingIcon = {
+                                if (pendingReferralCode.isNotBlank()) {
+                                    IconButton(
+                                        onClick = { onPendingReferralCodeChange("") },
+                                        modifier = Modifier.testTag("clear_signup_referral_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Close,
+                                            contentDescription = "Clear Gold Code ID",
+                                            tint = Color(0xFFD0C8EA)
+                                        )
+                                    }
+                                }
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = StarGold,
+                                unfocusedBorderColor = StarGold.copy(alpha = 0.4f),
+                                focusedLabelColor = StarGold,
+                                unfocusedLabelColor = Color(0xFFD0C8EA)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("signup_referral_code_input")
+                        )
+
+                        Text(
+                            text = "Add a friend's Gold Code ID or number here before signing up so you link automatically as their referral. You also get your own GOLD ID upon sign-up!",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFD0C8EA),
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
             }
         }
     }

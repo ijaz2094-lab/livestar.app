@@ -98,8 +98,8 @@ fun SocialShareEarnScreen(
     val clipboard = LocalClipboardManager.current
     val numberFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
 
-    val websiteUrl = settings.websiteShareUrl.ifBlank { DEFAULT_WEBSITE_SHARE_URL }
-    val apkUrl = settings.apkDownloadUrl.ifBlank { DEFAULT_APK_DOWNLOAD_URL }
+    val websiteUrl = settings.resolvedWebsiteShareUrl()
+    val apkUrl = settings.resolvedApkDownloadUrl()
     val rewardPts = settings.socialShareRewardPoints.coerceIn(1L, 100_000L)
     val dailyLimit = settings.socialShareDailyLimit.coerceIn(1L, 20L).toInt()
     val sharedToday = remember(currentUser.lastSocialShareDate, currentUser.sharedSocialPlatformsToday, todayKey) {
@@ -107,11 +107,21 @@ fun SocialShareEarnScreen(
     }
     val todayProgress = (sharedToday.size.toFloat() / dailyLimit.toFloat()).coerceIn(0f, 1f)
 
-    val shareMessage = remember(websiteUrl, apkUrl, currentUser.starId) {
+    val goldCode = currentUser.resolvedGoldCodeId().ifBlank { currentUser.starId }
+    val personalReferWebUrl = remember(websiteUrl, goldCode) {
+        val cleanBase = websiteUrl.trimEnd('/')
+        when {
+            goldCode.isBlank() -> websiteUrl
+            cleanBase.contains("ref=", ignoreCase = true) -> websiteUrl
+            "?" in cleanBase -> "$cleanBase&ref=$goldCode"
+            else -> "$cleanBase/?ref=$goldCode"
+        }
+    }
+    val shareMessage = remember(personalReferWebUrl, apkUrl, goldCode) {
         "Join me on Live Star — Watch Video Live, Audio Party Rooms & PK Battles!\n" +
-            "Website: $websiteUrl\n" +
+            "Invite Link: $personalReferWebUrl\n" +
             "Download APK: $apkUrl\n" +
-            "Invite Star ID: ${currentUser.starId}"
+            "Invite Gold Code ID: $goldCode"
     }
 
     var adminEnabled by remember(settings.socialShareEnabled) { mutableStateOf(settings.socialShareEnabled) }
@@ -121,8 +131,8 @@ fun SocialShareEarnScreen(
     var adminApkUrlInput by remember(settings.apkDownloadUrl) { mutableStateOf(apkUrl) }
 
     fun launchSocialShare(network: SocialShareNetwork) {
-        val encodedText = runCatching { URLEncoder.encode(shareMessage, "UTF-8") }.getOrElse { websiteUrl }
-        val encodedUrl = runCatching { URLEncoder.encode(websiteUrl, "UTF-8") }.getOrElse { websiteUrl }
+        val encodedText = runCatching { URLEncoder.encode(shareMessage, "UTF-8") }.getOrElse { personalReferWebUrl }
+        val encodedUrl = runCatching { URLEncoder.encode(personalReferWebUrl, "UTF-8") }.getOrElse { personalReferWebUrl }
 
         val targetedIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -256,7 +266,7 @@ fun SocialShareEarnScreen(
                                             color = Color.White
                                         )
                                         Text(
-                                            text = "Every network share credits +$rewardPts Points & Coins",
+                                            text = "Every network share credits +$rewardPts Coins (+$rewardPts Pts)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color(0xFFEBD9FF)
                                         )
@@ -326,12 +336,13 @@ fun SocialShareEarnScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Icon(Icons.Filled.Language, contentDescription = null, tint = CyanGlow, modifier = Modifier.size(13.dp))
-                                        Text("Website URL:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Personal Refer Website Link:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(
-                                        text = websiteUrl,
+                                        text = personalReferWebUrl,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = CyanGlow,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -351,18 +362,30 @@ fun SocialShareEarnScreen(
                                     )
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(personalReferWebUrl))
+                                        onShowMessage("Personal referral website link copied!")
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f).height(38.dp).testTag("copy_website_ref_link_button")
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Copy Ref", fontSize = 11.sp, maxLines = 1)
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         clipboard.setText(AnnotatedString(apkUrl))
                                         onShowMessage("APK download link copied!")
                                     },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                     modifier = Modifier.weight(1f).height(38.dp).testTag("copy_apk_link_button")
                                 ) {
                                     Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Copy APK", fontSize = 11.sp)
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Copy APK", fontSize = 11.sp, maxLines = 1)
                                 }
                                 Button(
                                     onClick = {
@@ -394,7 +417,7 @@ fun SocialShareEarnScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Social Media Networks (+$rewardPts Points Each)",
+                            text = "Social Media Networks (+$rewardPts Coins Each)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )

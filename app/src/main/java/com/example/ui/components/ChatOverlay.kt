@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.LiveMessage
 import com.example.ui.theme.CoralPulse
 import com.example.ui.theme.ElectricViolet
+import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.StarGold
 
 @Composable
@@ -59,6 +60,9 @@ fun ChatOverlay(
     onOpenGifts: () -> Unit,
     onOpenLuckyPlay: () -> Unit = onOpenGifts,
     onGiftSender: (senderId: String, senderName: String, senderAvatar: String) -> Unit = { _, _, _ -> },
+    isModeratorOrHost: Boolean = false,
+    hostUserId: String = "",
+    onKickSender: (senderId: String, senderName: String) -> Unit = { _, _ -> },
     onOpenMoreOptions: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -89,8 +93,16 @@ fun ChatOverlay(
                     canGiftSender = msg.senderId.isNotBlank() &&
                         msg.senderId != currentUserId &&
                         msg.messageType != "SYSTEM",
+                    canKickSender = isModeratorOrHost &&
+                        msg.senderId.isNotBlank() &&
+                        msg.senderId != currentUserId &&
+                        msg.senderId != hostUserId &&
+                        msg.messageType != "SYSTEM",
                     onGiftSender = {
                         onGiftSender(msg.senderId, msg.senderName, msg.senderAvatarUrl)
+                    },
+                    onKickSender = {
+                        onKickSender(msg.senderId, msg.senderName)
                     }
                 )
             }
@@ -194,33 +206,47 @@ fun ChatOverlay(
 fun ChatBubbleRow(
     msg: LiveMessage,
     canGiftSender: Boolean = false,
-    onGiftSender: () -> Unit = {}
+    canKickSender: Boolean = false,
+    onGiftSender: () -> Unit = {},
+    onKickSender: () -> Unit = {}
 ) {
+    val isBagDropMsg = msg.messageType == "GIFT" &&
+        (msg.luckyMultiplierLabel.equals("BAG BACK-GIFT", ignoreCase = true) ||
+            msg.text.contains("Bag Vault Drop", ignoreCase = true) ||
+            msg.text.contains("Free Vault Gift", ignoreCase = true))
+    val isGiftMsg = msg.messageType == "GIFT"
     Surface(
         color = when {
             msg.entryRideId.isNotBlank() -> Color(0xBB3A2208)
-            msg.messageType == "GIFT" -> Color(0x994A154B)
+            isBagDropMsg -> Color(0xBB0E352D)
+            isGiftMsg -> Color(0xBB3E154B)
             msg.messageType == "SYSTEM" -> Color(0x992E1A4F)
             else -> Color(0x78120B24)
         },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.border(
             1.dp,
-            if (msg.entryRideId.isNotBlank()) StarGold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f),
-            RoundedCornerShape(10.dp)
+            when {
+                msg.entryRideId.isNotBlank() -> StarGold.copy(alpha = 0.7f)
+                isBagDropMsg -> EmeraldLive.copy(alpha = 0.7f)
+                isGiftMsg -> StarGold.copy(alpha = 0.55f)
+                else -> Color.White.copy(alpha = 0.12f)
+            },
+            RoundedCornerShape(12.dp)
         )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             if (msg.senderName.isNotBlank() && msg.messageType != "SYSTEM") {
                 Text(
                     text = "${msg.senderName}: ",
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.sp,
-                    color = when (msg.messageType) {
-                        "GIFT" -> StarGold
+                    color = when {
+                        isBagDropMsg -> EmeraldLive
+                        isGiftMsg -> StarGold
                         else -> Color(0xFFC7BCEF)
                     },
                     fontWeight = FontWeight.Bold
@@ -230,20 +256,24 @@ fun ChatBubbleRow(
                 text = msg.text,
                 style = MaterialTheme.typography.bodySmall,
                 fontSize = 10.5.sp,
-                color = if (msg.entryRideId.isNotBlank()) StarGold else Color.White,
-                fontWeight = if (msg.entryRideId.isNotBlank()) FontWeight.Bold else FontWeight.Normal,
+                color = when {
+                    msg.entryRideId.isNotBlank() -> StarGold
+                    isGiftMsg -> Color(0xFFFFF4D6)
+                    else -> Color.White
+                },
+                fontWeight = if (msg.entryRideId.isNotBlank() || isGiftMsg) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier.weight(1f)
             )
             if (msg.giftCoins > 0) {
                 Spacer(modifier = Modifier.width(4.dp))
                 Surface(
-                    color = StarGold.copy(alpha = 0.25f),
+                    color = if (isBagDropMsg) EmeraldLive.copy(alpha = 0.25f) else StarGold.copy(alpha = 0.25f),
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
-                        text = "+${msg.giftCoins}",
+                        text = if (isBagDropMsg) "VAULT" else "+${msg.giftCoins}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = StarGold,
+                        color = if (isBagDropMsg) EmeraldLive else StarGold,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 9.sp,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -279,6 +309,26 @@ fun ChatBubbleRow(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
+                }
+            }
+            if (canKickSender) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Surface(
+                    color = CoralPulse.copy(alpha = 0.24f),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .border(1.dp, CoralPulse.copy(alpha = 0.65f), RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onKickSender)
+                        .testTag("kick_chat_message_${msg.id}")
+                ) {
+                    Text(
+                        text = "Out",
+                        color = CoralPulse,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
                 }
             }
         }

@@ -1,0 +1,2169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Star — Official Live Portal, Referral Hub & Backend Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b0718;
+      --bg-elev: #151029;
+      --bg-card: #1b1535;
+      --bg-soft: rgba(255, 255, 255, 0.05);
+      --border: rgba(255, 255, 255, 0.11);
+      --gold: #f5b841;
+      --coral: #ff4d6d;
+      --cyan: #2de2e6;
+      --emerald: #10b981;
+      --violet: #7c3aed;
+      --text: #f8f7ff;
+      --muted: #b3add4;
+      --danger: #ef4444;
+      --radius: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(124, 58, 237, 0.24), transparent 36%),
+        radial-gradient(circle at 88% 12%, rgba(255, 77, 109, 0.18), transparent 34%),
+        radial-gradient(circle at 50% 95%, rgba(45, 226, 230, 0.12), transparent 40%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+
+    h1, h2, h3, h4, .display-font {
+      font-family: 'Outfit', system-ui, sans-serif;
+      letter-spacing: -0.02em;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(16px);
+      background: rgba(11, 7, 24, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--coral), var(--gold));
+      display: grid;
+      place-items: center;
+      font-family: 'Outfit', sans-serif;
+      font-weight: 800;
+      font-size: 18px;
+      color: #16091f;
+      box-shadow: 0 6px 20px rgba(245, 184, 65, 0.28);
+    }
+
+    .brand-title {
+      font-size: 19px;
+      font-weight: 800;
+      line-height: 1.1;
+    }
+
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .nav-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .nav-tab {
+      border: 1px solid var(--border);
+      background: var(--bg-soft);
+      color: var(--muted);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .nav-tab.active {
+      background: linear-gradient(135deg, rgba(245, 184, 65, 0.22), rgba(255, 77, 109, 0.22));
+      color: var(--gold);
+      border-color: rgba(245, 184, 65, 0.65);
+    }
+
+    .nav-tab.admin-pill {
+      border-color: rgba(45, 226, 230, 0.45);
+      color: var(--cyan);
+    }
+
+    .nav-tab.admin-pill.active {
+      background: linear-gradient(135deg, rgba(45, 226, 230, 0.25), rgba(124, 58, 237, 0.25));
+      color: #ffffff;
+      border-color: var(--cyan);
+    }
+
+    .auth-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Buttons & Inputs */
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 9px 15px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.14s ease, opacity 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    .btn:hover { transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; transform: none; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--coral), #ff7a45);
+      color: #fff;
+      box-shadow: 0 6px 18px rgba(255, 77, 109, 0.3);
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, var(--gold), #ffd166);
+      color: #1f1300;
+      box-shadow: 0 6px 18px rgba(245, 184, 65, 0.26);
+    }
+
+    .btn-emerald {
+      background: linear-gradient(135deg, var(--emerald), #34d399);
+      color: #032116;
+    }
+
+    .btn-cyan {
+      background: rgba(45, 226, 230, 0.18);
+      color: var(--cyan);
+      border: 1px solid rgba(45, 226, 230, 0.5);
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.18);
+      color: #ff8e8e;
+      border: 1px solid rgba(239, 68, 68, 0.48);
+    }
+
+    .btn-outline {
+      background: var(--bg-soft);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-sm {
+      padding: 6px 11px;
+      font-size: 12px;
+      border-radius: 9px;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      background: #100c20;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 9px 12px;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--gold);
+    }
+
+    label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    /* Cards & Grids */
+    .card {
+      background: linear-gradient(180deg, rgba(31, 24, 58, 0.92), rgba(20, 15, 39, 0.95));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    }
+
+    .hero-card {
+      background:
+        radial-gradient(circle at 85% 20%, rgba(245, 184, 65, 0.2), transparent 45%),
+        radial-gradient(circle at 15% 80%, rgba(255, 77, 109, 0.2), transparent 45%),
+        linear-gradient(135deg, #211442, #130b29);
+      border: 1px solid rgba(245, 184, 65, 0.35);
+      border-radius: 22px;
+      padding: 24px;
+      margin-bottom: 18px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+
+    .grid-kpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .kpi {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .kpi-label {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .kpi-value {
+      font-family: 'Outfit', sans-serif;
+      font-size: 24px;
+      font-weight: 800;
+      margin-top: 4px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+
+    .badge-gold { background: rgba(245, 184, 65, 0.16); color: var(--gold); border-color: rgba(245, 184, 65, 0.4); }
+    .badge-emerald { background: rgba(16, 185, 129, 0.16); color: var(--emerald); border-color: rgba(16, 185, 129, 0.4); }
+    .badge-coral { background: rgba(255, 77, 109, 0.16); color: #ff8fa3; border-color: rgba(255, 77, 109, 0.4); }
+    .badge-cyan { background: rgba(45, 226, 230, 0.15); color: var(--cyan); border-color: rgba(45, 226, 230, 0.35); }
+    .badge-muted { background: rgba(255, 255, 255, 0.08); color: var(--muted); border-color: var(--border); }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid rgba(245, 184, 65, 0.55);
+      background: #281e4a;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: var(--gold);
+      flex-shrink: 0;
+    }
+
+    .room-card {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    th, td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    th {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    .subtabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .subtab {
+      padding: 7px 12px;
+      border-radius: 10px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .subtab.active {
+      background: rgba(245, 184, 65, 0.18);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      gap: 10px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 100;
+      max-width: 380px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: #1f173c;
+      border: 1px solid var(--gold);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      display: none;
+    }
+
+    .alert-box {
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+      border: 1px solid rgba(245, 184, 65, 0.45);
+      background: rgba(245, 184, 65, 0.12);
+      color: #ffe8b0;
+    }
+
+    .hidden { display: none !important; }
+    .mt-8 { margin-top: 8px; }
+    .mt-12 { margin-top: 12px; }
+    .mt-16 { margin-top: 16px; }
+    .muted { color: var(--muted); font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 3, 12, 0.78);
+      backdrop-filter: blur(6px);
+      display: none;
+      place-items: center;
+      z-index: 90;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open { display: grid; }
+    .modal-box {
+      width: 100%;
+      max-width: 480px;
+      background: var(--bg-card);
+      border: 1px solid rgba(245, 184, 65, 0.45);
+      border-radius: 20px;
+      padding: 20px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">LS</div>
+        <div>
+          <div class="brand-title display-font">Live Star</div>
+          <div class="brand-sub">Official Web Portal • Referrals • Firebase Admin Backend</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" id="mainNav">
+        <button class="nav-tab active" data-view="home">Home &amp; Download</button>
+        <button class="nav-tab" data-view="refer">Refer &amp; Share Links</button>
+        <button class="nav-tab" data-view="rooms">Live &amp; Audio Rooms</button>
+        <button class="nav-tab admin-pill" data-view="admin">Admin Panel</button>
+      </nav>
+
+      <div class="auth-box" id="authBox">
+        <button class="btn btn-gold btn-sm" id="googleSignInBtn">Sign In with Google</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="domainAlert" class="alert-box hidden"></div>
+    <div id="invitedBanner" class="hero-card hidden" style="padding: 16px 20px; margin-bottom: 16px;">
+      <div class="between">
+        <div>
+          <span class="badge badge-gold">REFERRAL INVITE DETECTED</span>
+          <h3 class="mt-8">Invited with Gold Code ID: <span id="detectedRefCode" class="mono" style="color: var(--gold);"></span></h3>
+          <p class="muted mt-8">Download Live Star APK or open the app directly — or Sign In below to bind this referral code to your account automatically.</p>
+        </div>
+        <div class="row">
+          <a id="openAppDeepLinkBtn" class="btn btn-emerald" href="#">Open in Live Star App</a>
+          <a id="heroDownloadApkBtn" class="btn btn-primary" href="./LiveStar.apk" onclick="return handleApkDownload(event)">Download APK</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 1: HOME & DOWNLOAD -->
+    <section id="view-home" class="view-section">
+      <div class="hero-card">
+        <div class="between">
+          <div style="max-width: 650px;">
+            <span class="badge badge-coral">VIDEO LIVE • AUDIO PARTY • PK BATTLES</span>
+            <h1 style="font-size: clamp(26px, 4vw, 38px); margin-top: 10px;">
+              Shine Live, Host Audio Rooms &amp; Earn Real Rewards on <span style="color: var(--gold);">Live Star</span>
+            </h1>
+            <p class="muted" style="font-size: 14px; margin-top: 10px;">
+              Connected live to the Live Star Android backend. Stream video, host 15-seat audio party rooms, send Lucky Play &amp; Bag Vault gifts, invite friends with your Gold Code ID, and manage everything from the web Admin Panel.
+            </p>
+            <div class="row mt-16">
+              <a id="mainApkDownload" class="btn btn-primary" href="./LiveStar.apk" onclick="return handleApkDownload(event)">
+                Download Live Star APK
+              </a>
+              <button class="btn btn-gold" onclick="switchView('refer')">Create Refer &amp; Share Link</button>
+              <button class="btn btn-cyan" onclick="switchView('admin')">Open Backend Admin Panel</button>
+            </div>
+          </div>
+          <div class="card" style="min-width: 260px; max-width: 320px;">
+            <div class="badge badge-emerald">MY ACCOUNT SYNC</div>
+            <div id="homeAccountSummary" class="mt-12">
+              <p class="muted">Sign in with your Google account to sync your Live Star Coins, Earned Diamonds, Level, and personal Gold Code ID.</p>
+              <button class="btn btn-gold mt-12" style="width: 100%;" onclick="window.__triggerGoogleLogin()">Sign In with Google</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <span class="badge badge-gold">EARN HOURLY</span>
+          <h3 class="mt-8">Live &amp; Audio Rewards</h3>
+          <p class="muted mt-8">Host 60 mins Video Live for <strong id="cfgLiveReward" style="color: var(--gold);">2,000</strong> Coins or Audio Seat for <strong id="cfgPartyReward" style="color: var(--cyan);">1,000</strong> Coins automatically, plus 40-Coin 5-min Visitor Boxes.</p>
+        </div>
+        <div class="card">
+          <span class="badge badge-emerald">LUCKY PLAY &amp; BAG</span>
+          <h3 class="mt-8">Lucky Vault &amp; Center Stage</h3>
+          <p class="muted mt-8">Win up to <strong id="cfgLuckyMult" style="color: var(--gold);">50x</strong> Lucky Coins &amp; Back-Gifts stored in your Royal Bag Vault to unleash free in any Live or Audio room.</p>
+        </div>
+        <div class="card">
+          <span class="badge badge-cyan">GOLD CODE REFERRAL</span>
+          <h3 class="mt-8">Share &amp; Earn $<span id="cfgRefUsd">25</span> + <span id="cfgSharePts">100</span> Coins</h3>
+          <p class="muted mt-8">Generate your personal website link (<span class="mono">livestar.site.je/?ref=CODE</span>) and invite friends to join the app directly.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: REFER & SHARE LINK GENERATOR -->
+    <section id="view-refer" class="view-section hidden">
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge badge-gold">UNIVERSAL REFERRAL &amp; SHARE LINK BUILDER</span>
+          <h2 class="mt-8">Create Your Refer Link</h2>
+          <p class="muted mt-8">Enter your Gold Code ID or Star ID (auto-filled when signed in) to generate clean website, direct app, and agency links that work across WhatsApp, Facebook, YouTube, and Telegram.</p>
+
+          <div class="mt-12">
+            <label for="refCodeInput">Your Gold Code ID / Star ID / Invite Code</label>
+            <input id="refCodeInput" type="text" placeholder="e.g. GOLD-482910 or LS12345" />
+          </div>
+
+          <div class="mt-12">
+            <label for="refSiteBaseInput">Website Domain Base URL</label>
+            <input id="refSiteBaseInput" type="url" value="https://livestar.site.je" />
+          </div>
+
+          <div class="mt-12">
+            <label>Generated Website Refer Link (Best for Sharing)</label>
+            <div class="row" style="flex-wrap: nowrap;">
+              <input id="generatedWebLink" class="mono" type="text" readonly />
+              <button class="btn btn-gold" onclick="copyTextField('generatedWebLink', 'Website referral link copied!')">Copy</button>
+            </div>
+          </div>
+
+          <div class="mt-12">
+            <label>Direct App Deep Link (Opens Android App)</label>
+            <div class="row" style="flex-wrap: nowrap;">
+              <input id="generatedAppLink" class="mono" type="text" readonly />
+              <button class="btn btn-outline" onclick="copyTextField('generatedAppLink', 'App deep link copied!')">Copy</button>
+            </div>
+          </div>
+
+          <div class="mt-12">
+            <label>Share Message Preview</label>
+            <textarea id="generatedShareText" rows="4" readonly></textarea>
+          </div>
+
+          <div class="row mt-12">
+            <button class="btn btn-primary" onclick="nativeShareReferral()">Share Everywhere</button>
+            <button class="btn btn-emerald" onclick="shareToPlatform('whatsapp')">WhatsApp</button>
+            <button class="btn btn-cyan" onclick="shareToPlatform('telegram')">Telegram</button>
+            <button class="btn btn-outline" onclick="shareToPlatform('facebook')">Facebook</button>
+            <button class="btn btn-outline" onclick="shareToPlatform('x')">X / Twitter</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <span class="badge badge-cyan">BIND REFERRER ON ACCOUNT</span>
+          <h2 class="mt-8">Apply Referrer Gold Code</h2>
+          <p class="muted mt-8">New or unbound signed-in users can enter a friend's Gold Code ID here to permanently link their referral to the Live Star Firebase backend.</p>
+
+          <div class="mt-12" id="bindReferralStatusBox">
+            <div class="alert-box" style="margin-bottom: 10px;">Sign in with Google to view your referral status or bind an inviter's Gold Code ID.</div>
+          </div>
+
+          <div class="mt-12">
+            <label for="bindCodeInput">Inviter Gold Code ID or Referral Link</label>
+            <input id="bindCodeInput" type="text" placeholder="Paste Gold Code ID (e.g. GOLD-482910)" />
+          </div>
+          <button id="bindCodeBtn" class="btn btn-emerald mt-12" style="width: 100%;" onclick="applyReferralFromWeb()" disabled>
+            Link Referrer Gold Code
+          </button>
+
+          <div class="mt-16">
+            <h4>My Referral Tracking</h4>
+            <div id="myReferralsList" class="mt-8 muted">Sign in to inspect users you have referred.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: LIVE & AUDIO ROOMS -->
+    <section id="view-rooms" class="view-section hidden">
+      <div class="card">
+        <div class="between">
+          <div>
+            <span class="badge badge-coral">REAL-TIME FIRESTORE SYNC</span>
+            <h2 class="mt-8">Active Video Live &amp; Audio Party Rooms</h2>
+            <p class="muted">Streams and audio rooms currently live on Live Star.</p>
+          </div>
+          <div class="row">
+            <select id="roomTypeFilter" style="width: auto;" onchange="renderRoomsDirectory()">
+              <option value="ALL">All Rooms</option>
+              <option value="LIVE">Video Live</option>
+              <option value="PARTY_VOICE">Audio Rooms</option>
+              <option value="PARTY_VIDEO">Video Party</option>
+            </select>
+          </div>
+        </div>
+        <div id="roomsDirectoryNotice" class="mt-12"></div>
+        <div id="roomsDirectoryGrid" class="grid-3 mt-16"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: FULL BACKEND ADMIN PANEL -->
+    <section id="view-admin" class="view-section hidden">
+      <div id="adminGateCard" class="card">
+        <span class="badge badge-cyan">FIREBASE ADMIN BACKEND</span>
+        <h2 class="mt-8">Super Admin Control Center</h2>
+        <p class="muted mt-8" id="adminGateMessage">
+          Sign in with your verified Admin Google account (<span class="mono">ijaz2094@gmail.com</span> or an authorized UID in <span class="mono">/admins</span>) to control Users, Coins, Rooms, Deposits, Withdrawals, Referrals, Gifts, and Platform Settings live.
+        </p>
+        <div class="row mt-12">
+          <button class="btn btn-gold" onclick="window.__triggerGoogleLogin()">Sign In as Admin (Google)</button>
+        </div>
+      </div>
+
+      <div id="adminDashboard" class="hidden">
+        <div class="grid-kpi" id="adminKpis"></div>
+
+        <div class="subtabs" id="adminSubTabs">
+          <button class="subtab active" data-admintab="overview">Control Room</button>
+          <button class="subtab" data-admintab="users">Users &amp; Coins</button>
+          <button class="subtab" data-admintab="rooms">Live &amp; Audio Rooms</button>
+          <button class="subtab" data-admintab="finance">Deposits &amp; Withdrawals</button>
+          <button class="subtab" data-admintab="referrals">Referrals &amp; Links</button>
+          <button class="subtab" data-admintab="settings">Backend Config</button>
+          <button class="subtab" data-admintab="catalog">Gifts, Banners &amp; Reports</button>
+        </div>
+
+        <!-- Admin Tab: Overview -->
+        <div id="admintab-overview" class="admin-panel-tab">
+          <div class="grid-2">
+            <div class="card">
+              <h3>Instant Backend Feature Toggles</h3>
+              <p class="muted mt-8">Directly updates <span class="mono">platform_settings/config</span> in Firestore.</p>
+              <div id="adminQuickToggles" class="mt-12" style="display: grid; gap: 8px;"></div>
+            </div>
+            <div class="card">
+              <h3>Recent Admin Activity Logs</h3>
+              <div id="adminLogsList" class="mt-12" style="max-height: 360px; overflow-y: auto; display: grid; gap: 8px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Tab: Users & Coins -->
+        <div id="admintab-users" class="admin-panel-tab hidden">
+          <div class="card">
+            <div class="between">
+              <h3>Users, Levels, Verification &amp; Wallet Control (<span id="adminUsersCount">0</span>)</h3>
+              <input id="adminUserSearch" type="text" placeholder="Search name, Gold Code ID, Star ID, UID..." style="max-width: 320px;" oninput="renderAdminUsers()" />
+            </div>
+            <div class="table-wrap mt-12">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User &amp; IDs</th>
+                    <th>Level &amp; Role</th>
+                    <th>Coins / Earned</th>
+                    <th>Status &amp; Verified</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="adminUsersTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Tab: Rooms -->
+        <div id="admintab-rooms" class="admin-panel-tab hidden">
+          <div class="card">
+            <div class="between">
+              <h3>Live &amp; Audio Rooms Monitor (<span id="adminRoomsCount">0</span>)</h3>
+              <select id="adminRoomStatusFilter" style="width: auto;" onchange="renderAdminRooms()">
+                <option value="LIVE">Live Only</option>
+                <option value="ALL">All Rooms</option>
+              </select>
+            </div>
+            <div class="table-wrap mt-12">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Room &amp; Host</th>
+                    <th>Type / Viewers</th>
+                    <th>PK &amp; Lock</th>
+                    <th>Diamonds</th>
+                    <th>Controls</th>
+                  </tr>
+                </thead>
+                <tbody id="adminRoomsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Tab: Finance -->
+        <div id="admintab-finance" class="admin-panel-tab hidden">
+          <div class="grid-2">
+            <div class="card">
+              <h3>Deposit Requests (<span id="adminDepositsCount">0</span>)</h3>
+              <div id="adminDepositsList" class="mt-12" style="display: grid; gap: 10px; max-height: 520px; overflow-y: auto;"></div>
+            </div>
+            <div class="card">
+              <h3>Withdrawal Requests (<span id="adminWithdrawalsCount">0</span>)</h3>
+              <div id="adminWithdrawalsList" class="mt-12" style="display: grid; gap: 10px; max-height: 520px; overflow-y: auto;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Tab: Referrals -->
+        <div id="admintab-referrals" class="admin-panel-tab hidden">
+          <div class="card">
+            <div class="between">
+              <div>
+                <h3>Referrals &amp; Payout Approvals (<span id="adminReferralsCount">0</span>)</h3>
+                <p class="muted">Verify completed host months, approve referral payouts, or copy any user's referral link.</p>
+              </div>
+              <button class="btn btn-gold btn-sm" onclick="switchView('refer')">Open Link Builder</button>
+            </div>
+            <div class="table-wrap mt-12">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Referrer (Gold Code)</th>
+                    <th>Referred Host</th>
+                    <th>Progress</th>
+                    <th>Bonus / Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="adminReferralsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Tab: Backend Config -->
+        <div id="admintab-settings" class="admin-panel-tab hidden">
+          <div class="card">
+            <h3>Platform Backend Configuration</h3>
+            <p class="muted mt-8">Saved changes take effect immediately inside the Live Star Android app and Website.</p>
+            <form id="settingsForm" class="mt-16" onsubmit="saveBackendSettings(event)">
+              <div class="grid-3">
+                <div><label>Website Share URL</label><input id="cfg_websiteShareUrl" type="url" /></div>
+                <div><label>APK Download URL</label><input id="cfg_apkDownloadUrl" type="url" /></div>
+                <div><label>Welcome Coins</label><input id="cfg_welcomeCoins" type="number" min="0" max="100000" /></div>
+                <div><label>Live Hourly Coins (60m)</label><input id="cfg_liveHourlyRewardCoins" type="number" min="0" max="100000" /></div>
+                <div><label>Audio Seat Hourly Coins</label><input id="cfg_partyHourlyRewardCoins" type="number" min="0" max="100000" /></div>
+                <div><label>Auto Reward Minutes</label><input id="cfg_liveAutoRewardMinutes" type="number" min="1" max="600" /></div>
+                <div><label>PK Mission Reward Coins</label><input id="cfg_pkMissionRewardCoins" type="number" min="0" max="100000" /></div>
+                <div><label>Social Share Reward Pts</label><input id="cfg_socialShareRewardPoints" type="number" min="1" max="100000" /></div>
+                <div><label>Social Share Daily Limit</label><input id="cfg_socialShareDailyLimit" type="number" min="1" max="20" /></div>
+                <div><label>Referral Bonus ($ USD)</label><input id="cfg_referralBonusUsd" type="number" step="0.5" min="1" max="500" /></div>
+                <div><label>Referral Required Months</label><input id="cfg_referralRequiredMonths" type="number" min="1" max="12" /></div>
+                <div><label>Referral Min Hours/Mo</label><input id="cfg_referralMinLiveHoursPerMonth" type="number" min="1" max="300" /></div>
+                <div><label>Lucky Win Chance (%)</label><input id="cfg_luckyWinChancePercent" type="number" min="1" max="100" /></div>
+                <div><label>Back-Gift Chance (%)</label><input id="cfg_luckyBackGiftChancePercent" type="number" min="0" max="100" /></div>
+                <div><label>Lucky Max Multiplier</label><input id="cfg_luckyMaxMultiplier" type="number" min="2" max="500" /></div>
+                <div><label>Deposit Receiver Name</label><input id="cfg_depositHolderName" type="text" /></div>
+                <div><label>JazzCash Number</label><input id="cfg_depositJazzCashNumber" type="text" /></div>
+                <div><label>EasyPaisa Number</label><input id="cfg_depositEasyPaisaNumber" type="text" /></div>
+                <div><label>Bank Account Number</label><input id="cfg_depositBankAccountNumber" type="text" /></div>
+                <div><label>Bank Name</label><input id="cfg_depositBankName" type="text" /></div>
+                <div><label>Binance USDT Address</label><input id="cfg_depositBinanceUsdtAddress" type="text" /></div>
+                <div><label>Min Withdraw Diamonds</label><input id="cfg_minWithdrawalDiamonds" type="number" min="100" /></div>
+                <div><label>USD to INR Rate</label><input id="cfg_usdToInrRate" type="number" min="1" max="10000" /></div>
+                <div><label>Maintenance Message</label><input id="cfg_maintenanceMessage" type="text" /></div>
+              </div>
+              <div class="row mt-16">
+                <button type="submit" class="btn btn-gold">Save All Backend Settings</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Admin Tab: Gifts, Banners, Reports -->
+        <div id="admintab-catalog" class="admin-panel-tab hidden">
+          <div class="grid-2">
+            <div class="card">
+              <div class="between">
+                <h3>Virtual Gifts (<span id="adminGiftsCount">0</span>)</h3>
+                <button class="btn btn-gold btn-sm" onclick="openNewGiftModal()">+ Add Gift</button>
+              </div>
+              <div id="adminGiftsList" class="mt-12" style="display: grid; gap: 8px; max-height: 440px; overflow-y: auto;"></div>
+            </div>
+            <div class="card">
+              <div class="between">
+                <h3>Promo Banners &amp; User Reports</h3>
+                <button class="btn btn-cyan btn-sm" onclick="openNewBannerModal()">+ Add Banner</button>
+              </div>
+              <div id="adminBannersList" class="mt-12" style="display: grid; gap: 8px; max-height: 200px; overflow-y: auto;"></div>
+              <h4 class="mt-16">Support &amp; Abuse Reports (<span id="adminReportsCount">0</span>)</h4>
+              <div id="adminReportsList" class="mt-8" style="display: grid; gap: 8px; max-height: 220px; overflow-y: auto;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Reusable Admin Modal -->
+  <div id="modalBackdrop" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="between">
+        <h3 id="modalTitle">Action</h3>
+        <button class="btn btn-outline btn-sm" onclick="closeModal()">Close</button>
+      </div>
+      <div id="modalBody" class="mt-12"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      getDoc,
+      getDocs,
+      setDoc,
+      addDoc,
+      updateDoc,
+      deleteDoc,
+      query,
+      where,
+      limit,
+      onSnapshot,
+      runTransaction,
+      writeBatch,
+      increment,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDBCsS7tbpc97c74Np3Gi1zQMqLfAk0abY",
+      authDomain: "live-star-6efb9.firebaseapp.com",
+      projectId: "live-star-6efb9",
+      storageBucket: "live-star-6efb9.firebasestorage.app",
+      messagingSenderId: "473869697817",
+      appId: "1:473869697817:web:76360de471b532e8f03b88"
+    };
+    const DATABASE_ID = "(default)";
+    const BOOTSTRAP_ADMIN_EMAIL = "ijaz2094@gmail.com";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app, DATABASE_ID);
+    const googleProvider = new GoogleAuthProvider();
+
+    const state = {
+      user: null,
+      userProfile: null,
+      isAdmin: false,
+      settings: null,
+      liveRooms: [],
+      allRooms: [],
+      users: [],
+      deposits: [],
+      withdrawals: [],
+      referrals: [],
+      myReferrals: [],
+      gifts: [],
+      banners: [],
+      reports: [],
+      logs: [],
+      unsubs: []
+    };
+
+    const esc = (v) => String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
+    const fmt = (n) => Number(n || 0).toLocaleString("en-US");
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.borderColor = isError ? "var(--coral)" : "var(--gold)";
+      el.style.display = "block";
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.style.display = "none"; }, 4000);
+    }
+
+    function generateGoldCodeIdForUid(uid) {
+      if (!uid) return "GOLD-100001";
+      let hash = 0;
+      for (let i = 0; i < uid.length; i++) {
+        hash = ((hash * 31) + uid.charCodeAt(i)) | 0;
+      }
+      const digits = (Math.abs(hash) % 900000) + 100000;
+      return `GOLD-${digits}`;
+    }
+
+    function extractIncomingReferralCode() {
+      const params = new URLSearchParams(window.location.search);
+      let code = (params.get("ref") || params.get("invite") || params.get("code") || "").trim();
+      if (!code && window.location.search.includes("ref")) {
+        const searchPart = window.location.search.replace(/^\?/, "");
+        for (const part of searchPart.split("&")) {
+          if (part === "ref" || part.startsWith("ref=")) {
+            const val = part.split("=")[1];
+            if (val) code = decodeURIComponent(val).trim();
+            break;
+          }
+        }
+      }
+      if (!code && window.location.pathname.toLowerCase().includes("/invite/")) {
+        code = window.location.pathname.split(/\/invite\//i)[1]?.split("/")[0] || "";
+      }
+      if (!code && window.location.hash.includes("ref=")) {
+        code = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("ref") || "";
+      }
+      code = code.trim().toUpperCase();
+      if (code && code !== "UNDEFINED" && code !== "NULL") {
+        localStorage.setItem("livestar_pending_ref", code);
+      } else {
+        code = (localStorage.getItem("livestar_pending_ref") || "").trim().toUpperCase();
+      }
+      return code;
+    }
+
+    function refreshReferralBannerAndInputs() {
+      const incoming = extractIncomingReferralCode();
+      const myCode = state.userProfile?.goldCodeId || state.userProfile?.starId || generateGoldCodeIdForUid(state.user?.uid);
+      const refInput = document.getElementById("refCodeInput");
+      if (!refInput.value && (myCode || incoming)) {
+        refInput.value = state.userProfile ? myCode : incoming;
+      }
+      if (incoming) {
+        document.getElementById("invitedBanner").classList.remove("hidden");
+        document.getElementById("detectedRefCode").textContent = incoming;
+        document.getElementById("openAppDeepLinkBtn").href = `livestar://invite?ref=${encodeURIComponent(incoming)}`;
+        const bindInput = document.getElementById("bindCodeInput");
+        if (!bindInput.value) bindInput.value = incoming;
+      }
+      const siteBaseInput = document.getElementById("refSiteBaseInput");
+      if (state.settings?.websiteShareUrl && siteBaseInput.dataset.userEdited !== "1") {
+        siteBaseInput.value = state.settings.websiteShareUrl;
+      } else if (window.location.protocol.startsWith("http") && !siteBaseInput.dataset.userEdited) {
+        const origin = window.location.origin;
+        if (!origin.includes("localhost")) {
+          siteBaseInput.value = state.settings?.websiteShareUrl || origin;
+        }
+      }
+      updateGeneratedLinks();
+    }
+
+    function updateGeneratedLinks() {
+      const code = (document.getElementById("refCodeInput").value || "").trim().toUpperCase() || "GOLD-100001";
+      let base = (document.getElementById("refSiteBaseInput").value || "https://livestar.site.je").trim().replace(/\/+$/, "");
+      if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
+      const webLink = `${base}/?ref=${encodeURIComponent(code)}`;
+      const appLink = `livestar://invite?ref=${encodeURIComponent(code)}`;
+      const apkLink = state.settings?.apkDownloadUrl || "https://livestar.site.je/LiveStar.apk";
+
+      document.getElementById("generatedWebLink").value = webLink;
+      document.getElementById("generatedAppLink").value = appLink;
+      document.getElementById("generatedShareText").value =
+        `Join me on Live Star — Watch Video Live, Audio Party Rooms & PK Battles!\n` +
+        `Invite Link: ${webLink}\n` +
+        `Gold Code ID: ${code}\n` +
+        `Download APK: ${apkLink}`;
+    }
+    window.updateGeneratedLinks = updateGeneratedLinks;
+
+    document.getElementById("refCodeInput").addEventListener("input", updateGeneratedLinks);
+    document.getElementById("refSiteBaseInput").addEventListener("input", (e) => {
+      e.target.dataset.userEdited = "1";
+      updateGeneratedLinks();
+    });
+
+    window.copyTextField = async (id, msg) => {
+      const val = document.getElementById(id).value;
+      try {
+        await navigator.clipboard.writeText(val);
+        showToast(msg);
+      } catch {
+        showToast(val);
+      }
+    };
+
+    window.copyString = async (val, msg = "Copied!") => {
+      try {
+        await navigator.clipboard.writeText(val);
+        showToast(msg);
+      } catch {
+        showToast(val);
+      }
+    };
+
+    window.nativeShareReferral = async () => {
+      const url = document.getElementById("generatedWebLink").value;
+      const text = document.getElementById("generatedShareText").value;
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: "Join Live Star", text, url });
+          return;
+        } catch {}
+      }
+      await window.copyString(text, "Share message & link copied!");
+    };
+
+    window.shareToPlatform = (platform) => {
+      const url = encodeURIComponent(document.getElementById("generatedWebLink").value);
+      const text = encodeURIComponent(document.getElementById("generatedShareText").value);
+      const urls = {
+        whatsapp: `https://wa.me/?text=${text}`,
+        telegram: `https://t.me/share/url?url=${url}&text=${text}`,
+        facebook: `https://www.facebook.com/sharer/sharer.php?u=${url}`,
+        x: `https://twitter.com/intent/tweet?text=${text}`
+      };
+      window.open(urls[platform], "_blank", "noopener");
+    };
+
+    window.handleApkDownload = async (ev) => {
+      if (ev) ev.preventDefault();
+      const configuredUrl = (state.settings?.apkDownloadUrl || "").trim();
+      const triggerFileDownload = (href) => {
+        const a = document.createElement("a");
+        a.href = href;
+        a.setAttribute("download", "LiveStar.apk");
+        a.target = "_blank";
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      };
+
+      // If admin configured an external host URL (e.g. GitHub Releases, Google Drive, Firebase Storage, Dropbox)
+      if (configuredUrl && !/livestar\.site\.je\/(liveStar|LiveStar|livestar)\.apk/i.test(configuredUrl)) {
+        window.open(configuredUrl, "_blank", "noopener");
+        return false;
+      }
+
+      // Check local/same-origin APK filename variants (case-sensitive Linux servers)
+      const candidates = [];
+      if (configuredUrl) candidates.push(configuredUrl);
+      if (window.location.protocol.startsWith("http")) {
+        candidates.push("./LiveStar.apk", "./livestar.apk", "./liveStar.apk");
+      }
+
+      for (const url of candidates) {
+        try {
+          const isSameOrigin = url.startsWith("./") || url.startsWith(window.location.origin);
+          if (!isSameOrigin) continue;
+          const res = await fetch(url, { method: "HEAD" });
+          const cType = (res.headers.get("content-type") || "").toLowerCase();
+          if (res.ok && !cType.includes("text/html")) {
+            triggerFileDownload(url);
+            return false;
+          }
+        } catch {}
+      }
+
+      document.getElementById("modalTitle").textContent = "APK Link Setup Needed";
+      document.getElementById("modalBody").innerHTML = `
+        <div class="alert-box">
+          <strong>Why the APK didn't download:</strong> <span class="mono">LiveStar.apk</span> (~33 MB) is not active on this web server yet. Free <span class="mono">.site.je</span> / InfinityFree hosting blocks files larger than <strong>10 MB</strong> and uses case-sensitive filenames.
+        </div>
+        <p class="muted"><strong>How to make the download button active for everyone:</strong></p>
+        <ol class="muted" style="padding-left: 18px; margin-top: 8px; display: grid; gap: 6px;">
+          <li>Export <span class="mono">LiveStar.apk</span> (or download the APK from AI Studio).</li>
+          <li>Upload it to <strong>GitHub Releases</strong>, <strong>Google Drive</strong>, <strong>MediaFire</strong>, or <strong>Firebase Storage</strong> (supports 33+ MB APKs).</li>
+          <li>Sign in as Admin → open <strong>Admin Panel → Backend Config</strong> → paste that direct link into <strong>APK Download URL</strong> and click <strong>Save All Backend Settings</strong>.</li>
+        </ol>
+        ${state.isAdmin ? `
+          <div class="mt-16">
+            <label for="quickApkUrlInput">Quick-Save Active APK Download URL</label>
+            <input id="quickApkUrlInput" type="url" placeholder="https://github.com/.../LiveStar.apk" value="${esc(configuredUrl)}" />
+            <button class="btn btn-gold mt-12" style="width: 100%;" onclick="quickSaveApkUrl()">Save Active APK Link Now</button>
+          </div>
+        ` : ""}
+      `;
+      document.getElementById("modalBackdrop").classList.add("open");
+      return false;
+    };
+
+    window.quickSaveApkUrl = async () => {
+      const url = (document.getElementById("quickApkUrlInput")?.value || "").trim();
+      if (!/^https?:\/\//i.test(url)) return showToast("Enter a valid https:// download link", true);
+      try {
+        await setDoc(doc(db, "platform_settings", "config"), { apkDownloadUrl: url, updatedAt: serverTimestamp() }, { merge: true });
+        window.closeModal();
+        showToast("Active APK Download URL saved!");
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    };
+
+    // Navigation
+    window.switchView = (viewName) => {
+      document.querySelectorAll(".view-section").forEach((el) => el.classList.add("hidden"));
+      document.getElementById(`view-${viewName}`).classList.remove("hidden");
+      document.querySelectorAll("#mainNav .nav-tab").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.view === viewName);
+      });
+    };
+
+    document.querySelectorAll("#mainNav .nav-tab").forEach((btn) => {
+      btn.addEventListener("click", () => window.switchView(btn.dataset.view));
+    });
+
+    document.querySelectorAll("#adminSubTabs .subtab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.admintab;
+        document.querySelectorAll("#adminSubTabs .subtab").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".admin-panel-tab").forEach((p) => p.classList.add("hidden"));
+        document.getElementById(`admintab-${target}`).classList.remove("hidden");
+      });
+    });
+
+    // Auth actions
+    window.__triggerGoogleLogin = async () => {
+      const domainAlert = document.getElementById("domainAlert");
+      domainAlert.classList.add("hidden");
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (err) {
+        if (err.code === "auth/popup-blocked" || err.code === "auth/popup-closed-by-user") {
+          try {
+            await signInWithRedirect(auth, googleProvider);
+          } catch (e2) {
+            showToast(e2.message || "Sign-in failed", true);
+          }
+        } else if (err.code === "auth/unauthorized-domain") {
+          domainAlert.innerHTML =
+            `<strong>Domain Authorization Needed:</strong> Add <span class="mono">${esc(window.location.hostname)}</span> to <strong>Firebase Console → Authentication → Settings → Authorized domains</strong> so Google Sign-In works on this domain.`;
+          domainAlert.classList.remove("hidden");
+          showToast("Add this domain to Firebase Authorized Domains", true);
+        } else {
+          showToast(err.message || "Sign-in failed", true);
+        }
+      }
+    };
+
+    window.__signOut = async () => {
+      await signOut(auth);
+      showToast("Signed out");
+    };
+
+    getRedirectResult(auth).catch((e) => {
+      if (e?.code === "auth/unauthorized-domain") {
+        const domainAlert = document.getElementById("domainAlert");
+        domainAlert.innerHTML = `Add <span class="mono">${esc(window.location.hostname)}</span> in Firebase Console → Authentication → Authorized domains.`;
+        domainAlert.classList.remove("hidden");
+      }
+    });
+
+    function clearSubscriptions() {
+      state.unsubs.forEach((fn) => { try { fn(); } catch {} });
+      state.unsubs = [];
+    }
+
+    async function checkAdminStatus(user) {
+      if (!user) return false;
+      if (user.email && user.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified) {
+        return true;
+      }
+      try {
+        const admSnap = await getDoc(doc(db, "admins", user.uid));
+        return admSnap.exists();
+      } catch {
+        return false;
+      }
+    }
+
+    async function writeAdminLog(action, targetPath, details) {
+      if (!state.user) return;
+      try {
+        await addDoc(collection(db, "admin_logs"), {
+          adminId: state.user.uid,
+          adminName: (state.user.displayName || state.user.email || "Admin").slice(0, 60),
+          action: String(action).slice(0, 80),
+          targetPath: String(targetPath).slice(0, 160),
+          details: String(details).slice(0, 300),
+          createdAt: serverTimestamp()
+        });
+      } catch {}
+    }
+
+    onAuthStateChanged(auth, async (user) => {
+      clearSubscriptions();
+      state.user = user;
+      state.userProfile = null;
+      state.isAdmin = false;
+
+      renderAuthHeader();
+      if (!user) {
+        renderUserHomeAndRefer();
+        renderRoomsDirectory();
+        renderAdminGate();
+        return;
+      }
+
+      // Observe current user profile
+      state.unsubs.push(
+        onSnapshot(doc(db, "users", user.uid), (snap) => {
+          state.userProfile = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+          renderUserHomeAndRefer();
+          refreshReferralBannerAndInputs();
+        })
+      );
+
+      // Observe platform_settings/config
+      state.unsubs.push(
+        onSnapshot(doc(db, "platform_settings", "config"), (snap) => {
+          if (snap.exists()) {
+            state.settings = snap.data();
+            applySettingsToUi();
+          }
+        })
+      );
+
+      // Observe live rooms for public directory
+      state.unsubs.push(
+        onSnapshot(query(collection(db, "live_rooms"), where("status", "==", "LIVE"), limit(60)), (snap) => {
+          state.liveRooms = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderRoomsDirectory();
+        })
+      );
+
+      // Observe user's own referrals
+      state.unsubs.push(
+        onSnapshot(query(collection(db, "referrals"), where("referrerId", "==", user.uid)), (snap) => {
+          state.myReferrals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderMyReferrals();
+        })
+      );
+
+      state.isAdmin = await checkAdminStatus(user);
+      renderAdminGate();
+      if (state.isAdmin) {
+        startAdminListeners();
+      }
+    });
+
+    function renderAuthHeader() {
+      const box = document.getElementById("authBox");
+      if (!state.user) {
+        box.innerHTML = `<button class="btn btn-gold btn-sm" id="googleSignInBtn">Sign In with Google</button>`;
+        document.getElementById("googleSignInBtn").addEventListener("click", window.__triggerGoogleLogin);
+        return;
+      }
+      box.innerHTML = `
+        <span class="badge ${state.isAdmin ? "badge-cyan" : "badge-emerald"}">${state.isAdmin ? "ADMIN" : "SIGNED IN"}</span>
+        <span style="font-size: 12.5px; font-weight: 600;">${esc(state.user.displayName || state.user.email)}</span>
+        <button class="btn btn-outline btn-sm" onclick="window.__signOut()">Sign Out</button>
+      `;
+    }
+
+    function applySettingsToUi() {
+      const s = state.settings || {};
+      const apkUrl = s.apkDownloadUrl || "https://livestar.site.je/LiveStar.apk";
+      document.getElementById("mainApkDownload").href = apkUrl;
+      document.getElementById("heroDownloadApkBtn").href = apkUrl;
+      document.getElementById("cfgLiveReward").textContent = fmt(s.liveHourlyRewardCoins ?? 2000);
+      document.getElementById("cfgPartyReward").textContent = fmt(s.partyHourlyRewardCoins ?? 1000);
+      document.getElementById("cfgLuckyMult").textContent = s.luckyMaxMultiplier ?? 50;
+      document.getElementById("cfgRefUsd").textContent = s.referralBonusUsd ?? 25;
+      document.getElementById("cfgSharePts").textContent = fmt(s.socialShareRewardPoints ?? 100);
+      refreshReferralBannerAndInputs();
+      if (state.isAdmin) {
+        populateSettingsForm();
+        renderAdminQuickToggles();
+      }
+    }
+
+    function renderUserHomeAndRefer() {
+      const box = document.getElementById("homeAccountSummary");
+      const bindBtn = document.getElementById("bindCodeBtn");
+      const bindBox = document.getElementById("bindReferralStatusBox");
+
+      if (!state.user) {
+        bindBtn.disabled = true;
+        box.innerHTML = `
+          <p class="muted">Sign in with your Google account to sync your Live Star Coins, Earned Diamonds, Level, and personal Gold Code ID.</p>
+          <button class="btn btn-gold mt-12" style="width: 100%;" onclick="window.__triggerGoogleLogin()">Sign In with Google</button>
+        `;
+        bindBox.innerHTML = `<div class="alert-box" style="margin-bottom: 10px;">Sign in with Google to bind a referrer Gold Code ID.</div>`;
+        return;
+      }
+
+      const p = state.userProfile;
+      if (!p) {
+        box.innerHTML = `<p class="muted">Signed in as <strong>${esc(state.user.email)}</strong>. Open the Live Star Android app once to initialize your player profile.</p>`;
+        bindBtn.disabled = true;
+        return;
+      }
+
+      const code = p.goldCodeId || p.starId || generateGoldCodeIdForUid(state.user.uid);
+      box.innerHTML = `
+        <div class="row">
+          <div class="avatar">${p.originalLivePhotoUrl || p.avatarUrl ? `<img src="${esc(p.originalLivePhotoUrl || p.avatarUrl)}" class="avatar" alt="" />` : esc((p.displayName || "L")[0])}</div>
+          <div>
+            <div style="font-weight: 800; font-size: 15px;">${esc(p.displayName)}</div>
+            <div class="muted mono">${esc(code)} • Lv.${p.userLevel || 1}</div>
+          </div>
+        </div>
+        <div class="row mt-12">
+          <span class="badge badge-gold">Coins: ${fmt(p.coins)}</span>
+          <span class="badge badge-cyan">Earned: ${fmt(p.diamonds)}</span>
+        </div>
+        <button class="btn btn-outline btn-sm mt-12" style="width: 100%;" onclick="document.getElementById('refCodeInput').value='${esc(code)}'; updateGeneratedLinks(); switchView('refer');">
+          Copy My Refer Link (${esc(code)})
+        </button>
+      `;
+
+      if (p.referredByUserId) {
+        bindBtn.disabled = true;
+        bindBox.innerHTML = `<div class="badge badge-emerald" style="padding: 8px 12px;">Already linked to referrer: <span class="mono">${esc(p.referredByStarId || p.referredByUserId)}</span></div>`;
+      } else {
+        bindBtn.disabled = false;
+        bindBox.innerHTML = `<div class="badge badge-gold" style="padding: 8px 12px;">No referrer linked yet — paste a friend's Gold Code ID below!</div>`;
+      }
+    }
+
+    function renderMyReferrals() {
+      const box = document.getElementById("myReferralsList");
+      if (!state.user) {
+        box.innerHTML = `<span class="muted">Sign in to inspect users you have referred.</span>`;
+        return;
+      }
+      if (!state.myReferrals.length) {
+        box.innerHTML = `<span class="muted">No referred users recorded yet. Share your link above to invite hosts!</span>`;
+        return;
+      }
+      box.innerHTML = state.myReferrals.map((r) => `
+        <div class="switch-row mt-8">
+          <div>
+            <strong>${esc(r.referredUserName)}</strong> <span class="muted mono">(${esc(r.referredUserStarId)})</span>
+            <div class="muted">${r.completedMonths || 0}/${r.requiredMonths || 1} mo • ${Math.floor((r.currentMonthLiveMinutes || 0) / 60)}h live</div>
+          </div>
+          <span class="badge ${r.status === "PAID" ? "badge-emerald" : "badge-gold"}">${esc(r.status)} • $${r.rewardUsd}</span>
+        </div>
+      `).join("");
+    }
+
+    window.applyReferralFromWeb = async () => {
+      if (!state.user || !state.userProfile) return showToast("Open Live Star app first to create profile", true);
+      if (state.userProfile.referredByUserId) return showToast("Referral already bound", true);
+
+      let raw = (document.getElementById("bindCodeInput").value || "").trim();
+      if (!raw) return showToast("Enter a Gold Code ID or link", true);
+      if (raw.includes("ref=")) {
+        try { raw = new URL(raw).searchParams.get("ref") || raw; } catch {}
+      }
+      const cleanCode = raw.trim().toUpperCase();
+
+      try {
+        let matched = null;
+        const qGold = await getDocs(query(collection(db, "users"), where("goldCodeId", "==", cleanCode), limit(1)));
+        if (!qGold.empty) matched = { id: qGold.docs[0].id, ...qGold.docs[0].data() };
+        if (!matched) {
+          const qStar = await getDocs(query(collection(db, "users"), where("starId", "==", cleanCode), limit(1)));
+          if (!qStar.empty) matched = { id: qStar.docs[0].id, ...qStar.docs[0].data() };
+        }
+        if (!matched) return showToast(`No user found with code "${cleanCode}"`, true);
+        if (matched.id === state.user.uid) return showToast("You cannot refer yourself", true);
+
+        const s = state.settings || {};
+        const refCode = matched.goldCodeId || matched.starId || generateGoldCodeIdForUid(matched.id);
+        const myCode = state.userProfile.goldCodeId || state.userProfile.starId || generateGoldCodeIdForUid(state.user.uid);
+        const batch = writeBatch(db);
+        batch.update(doc(db, "users", state.user.uid), {
+          referredByUserId: matched.id,
+          referredByStarId: refCode.slice(0, 32),
+          updatedAt: serverTimestamp()
+        });
+        batch.set(doc(db, "referrals", state.user.uid), {
+          referrerId: matched.id,
+          referrerName: (matched.displayName || "Live Star Friend").slice(0, 60),
+          referrerStarId: refCode.slice(0, 32),
+          referredUserId: state.user.uid,
+          referredUserName: (state.userProfile.displayName || "New Host").slice(0, 60),
+          referredUserStarId: myCode.slice(0, 32),
+          rewardUsd: Number(s.referralBonusUsd || 25),
+          requiredMonths: Number(s.referralRequiredMonths || 1),
+          minMonthlyLiveHours: Number(s.referralMinLiveHoursPerMonth || 30),
+          completedMonths: 0,
+          currentMonthLiveMinutes: 0,
+          status: "TRACKING",
+          adminNote: "",
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+        await batch.commit();
+        localStorage.removeItem("livestar_pending_ref");
+        showToast(`Referral linked to ${matched.displayName}!`);
+      } catch (err) {
+        showToast(err.message || "Failed to bind referral", true);
+      }
+    };
+
+    function renderRoomsDirectory() {
+      const grid = document.getElementById("roomsDirectoryGrid");
+      const notice = document.getElementById("roomsDirectoryNotice");
+      if (!state.user) {
+        notice.innerHTML = `<div class="alert-box">Sign in with Google above to stream the real-time live rooms list directly from Firestore.</div>`;
+        grid.innerHTML = "";
+        return;
+      }
+      notice.innerHTML = "";
+      const filter = document.getElementById("roomTypeFilter").value;
+      const rooms = state.liveRooms.filter((r) => filter === "ALL" || (r.roomType || "LIVE") === filter);
+      if (!rooms.length) {
+        grid.innerHTML = `<p class="muted">No active rooms match this filter right now.</p>`;
+        return;
+      }
+      grid.innerHTML = rooms.map((r) => {
+        const photo = r.hostCoverPhotoUrl || r.hostAvatarUrl || "";
+        const typeLabel = r.roomType === "PARTY_VOICE" ? "Audio Room" : r.roomType === "PARTY_VIDEO" ? "Party Video" : "Video Live";
+        return `
+          <div class="room-card">
+            <div class="between">
+              <div class="row">
+                <div class="avatar">${photo ? `<img src="${esc(photo)}" class="avatar" alt="" />` : esc((r.hostName || "H")[0])}</div>
+                <div>
+                  <div style="font-weight: 800;">${esc(r.title || "Live Room")}</div>
+                  <div class="muted">${esc(r.hostName)} • <span class="mono">${esc(r.hostStarId)}</span></div>
+                </div>
+              </div>
+              <span class="badge ${r.roomType === "PARTY_VOICE" ? "badge-cyan" : "badge-coral"}">${typeLabel}</span>
+            </div>
+            <div class="between">
+              <span class="badge badge-gold">Viewers: ${fmt(r.viewerCount)}</span>
+              <span class="badge badge-emerald">Earned: ${fmt(r.totalDiamondsEarned)}</span>
+              ${r.pkActive ? `<span class="badge badge-coral">PK LIVE</span>` : ""}
+              ${r.roomLocked ? `<span class="badge badge-muted">Locked</span>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+    window.renderRoomsDirectory = renderRoomsDirectory;
+
+    // Admin Panel
+    function renderAdminGate() {
+      renderAuthHeader();
+      const gate = document.getElementById("adminGateCard");
+      const dash = document.getElementById("adminDashboard");
+      const msg = document.getElementById("adminGateMessage");
+      if (state.isAdmin) {
+        gate.classList.add("hidden");
+        dash.classList.remove("hidden");
+        renderAdminKpis();
+      } else {
+        gate.classList.remove("hidden");
+        dash.classList.add("hidden");
+        if (state.user) {
+          msg.innerHTML = `Signed in as <strong class="mono">${esc(state.user.email)}</strong>, which does not have Admin permissions in <span class="mono">firestore.rules</span>. Sign in with <span class="mono">${BOOTSTRAP_ADMIN_EMAIL}</span> or add this UID (<span class="mono">${esc(state.user.uid)}</span>) to <span class="mono">/admins</span>.`;
+        }
+      }
+    }
+
+    function startAdminListeners() {
+      const watch = (colName, key, cb) => {
+        state.unsubs.push(
+          onSnapshot(collection(db, colName), (snap) => {
+            state[key] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            renderAdminKpis();
+            cb();
+          }, (err) => showToast(`Admin listener (${colName}): ${err.message}`, true))
+        );
+      };
+      watch("users", "users", renderAdminUsers);
+      watch("live_rooms", "allRooms", renderAdminRooms);
+      watch("deposits", "deposits", renderAdminFinance);
+      watch("withdrawals", "withdrawals", renderAdminFinance);
+      watch("referrals", "referrals", renderAdminReferrals);
+      watch("gifts", "gifts", renderAdminCatalog);
+      watch("banners", "banners", renderAdminCatalog);
+      watch("reports", "reports", renderAdminCatalog);
+      watch("admin_logs", "logs", renderAdminLogs);
+    }
+
+    function renderAdminKpis() {
+      if (!state.isAdmin) return;
+      const totalCoins = state.users.reduce((a, u) => a + Number(u.coins || 0), 0);
+      const pendingDep = state.deposits.filter((d) => d.status === "PENDING").length;
+      const pendingWd = state.withdrawals.filter((w) => w.status === "PENDING").length;
+      const liveCnt = state.allRooms.filter((r) => r.status === "LIVE").length;
+      const openReports = state.reports.filter((r) => r.status === "OPEN").length;
+      document.getElementById("adminKpis").innerHTML = `
+        <div class="kpi"><div class="kpi-label">Total Users</div><div class="kpi-value" style="color: var(--cyan);">${fmt(state.users.length)}</div></div>
+        <div class="kpi"><div class="kpi-label">Live &amp; Audio Rooms</div><div class="kpi-value" style="color: var(--coral);">${fmt(liveCnt)}</div></div>
+        <div class="kpi"><div class="kpi-label">Coins in Economy</div><div class="kpi-value" style="color: var(--gold);">${fmt(totalCoins)}</div></div>
+        <div class="kpi"><div class="kpi-label">Pending Deposits</div><div class="kpi-value" style="color: var(--emerald);">${fmt(pendingDep)}</div></div>
+        <div class="kpi"><div class="kpi-label">Pending Withdraws</div><div class="kpi-value" style="color: var(--gold);">${fmt(pendingWd)}</div></div>
+        <div class="kpi"><div class="kpi-label">Referrals / Reports</div><div class="kpi-value">${fmt(state.referrals.length)} / ${fmt(openReports)}</div></div>
+      `;
+    }
+
+    function renderAdminQuickToggles() {
+      const s = state.settings || {};
+      const toggles = [
+        ["maintenanceMode", "Maintenance Mode (Lock non-admins)", Boolean(s.maintenanceMode)],
+        ["paymentGatewayEnabled", "Deposits & Wallet Gateway", s.paymentGatewayEnabled !== false],
+        ["luckyPlayEnabled", "Lucky Play Multiplier System", s.luckyPlayEnabled !== false],
+        ["luckyBackGiftEnabled", "Back-Gift Bag Vault Drops", s.luckyBackGiftEnabled !== false],
+        ["rewardsEnabled", "Hourly Host & Seat Rewards", s.rewardsEnabled !== false],
+        ["referralsEnabled", "Gold Code Referral Program", s.referralsEnabled !== false],
+        ["socialShareEnabled", "Social Share & Earn Points", s.socialShareEnabled !== false],
+        ["agenciesEnabled", "Agencies System", s.agenciesEnabled !== false],
+        ["gamesEnabled", "Mini Games", s.gamesEnabled !== false]
+      ];
+      document.getElementById("adminQuickToggles").innerHTML = toggles.map(([field, label, val]) => `
+        <div class="switch-row">
+          <span style="font-size: 13px; font-weight: 600;">${esc(label)}</span>
+          <button class="btn btn-sm ${val ? "btn-emerald" : "btn-outline"}" onclick="toggleSettingField('${field}', ${!val})">
+            ${val ? "ON" : "OFF"}
+          </button>
+        </div>
+      `).join("");
+    }
+
+    window.toggleSettingField = async (field, nextVal) => {
+      try {
+        await updateDoc(doc(db, "platform_settings", "config"), {
+          [field]: nextVal,
+          updatedAt: serverTimestamp()
+        });
+        await writeAdminLog(`TOGGLE_${field.toUpperCase()}`, "platform_settings/config", `Set ${field}=${nextVal}`);
+        showToast(`${field} updated to ${nextVal ? "ON" : "OFF"}`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    };
+
+    function renderAdminLogs() {
+      const sorted = [...state.logs].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)).slice(0, 25);
+      document.getElementById("adminLogsList").innerHTML = sorted.length
+        ? sorted.map((l) => `
+          <div class="switch-row">
+            <div>
+              <div style="font-weight: 700; font-size: 12.5px;">${esc(l.action)}</div>
+              <div class="muted">${esc(l.details)}</div>
+            </div>
+            <span class="badge badge-muted">${esc(l.adminName || "Admin")}</span>
+          </div>
+        `).join("")
+        : `<p class="muted">No admin audit logs yet.</p>`;
+    }
+
+    window.renderAdminUsers = () => {
+      const q = (document.getElementById("adminUserSearch")?.value || "").trim().toLowerCase();
+      const filtered = state.users.filter((u) => {
+        if (!q) return true;
+        return [u.displayName, u.starId, u.goldCodeId, u.userId, u.username, u.role]
+          .some((f) => String(f || "").toLowerCase().includes(q));
+      }).slice(0, 120);
+      document.getElementById("adminUsersCount").textContent = state.users.length;
+
+      document.getElementById("adminUsersTbody").innerHTML = filtered.map((u) => {
+        const refCode = u.goldCodeId || u.starId || generateGoldCodeIdForUid(u.userId);
+        const siteBase = (state.settings?.websiteShareUrl || "https://livestar.site.je").replace(/\/+$/, "");
+        const refUrl = `${siteBase}/?ref=${encodeURIComponent(refCode)}`;
+        return `
+          <tr>
+            <td>
+              <div style="font-weight: 700;">${esc(u.displayName)}</div>
+              <div class="muted mono">${esc(refCode)} • ${esc(u.userId.slice(0, 10))}...</div>
+            </td>
+            <td>
+              <span class="badge badge-gold">Lv.${u.userLevel || 1}</span>
+              <span class="badge badge-cyan">${esc(u.role || "USER")}</span>
+            </td>
+            <td>
+              <div><strong style="color: var(--gold);">${fmt(u.coins)}</strong> Coins</div>
+              <div class="muted">${fmt(u.diamonds)} Earned</div>
+            </td>
+            <td>
+              <span class="badge ${u.accountStatus === "ACTIVE" ? "badge-emerald" : "badge-coral"}">${esc(u.accountStatus)}</span>
+              ${u.hostVerified ? `<span class="badge badge-cyan">Verified</span>` : ""}
+            </td>
+            <td>
+              <div class="row">
+                <button class="btn btn-gold btn-sm" onclick="openAdjustWalletModal('${esc(u.userId)}')">±Coins</button>
+                <button class="btn btn-outline btn-sm" onclick="openEditUserModal('${esc(u.userId)}')">Edit</button>
+                <button class="btn btn-cyan btn-sm" onclick="copyString('${esc(refUrl)}', 'Copied referral link for ${esc(u.displayName)}')">Ref Link</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    };
+
+    window.openAdjustWalletModal = (uid) => {
+      const u = state.users.find((x) => x.userId === uid || x.id === uid);
+      if (!u) return;
+      document.getElementById("modalTitle").textContent = `Adjust Wallet: ${u.displayName}`;
+      document.getElementById("modalBody").innerHTML = `
+        <p class="muted">Current: <strong style="color: var(--gold);">${fmt(u.coins)} Coins</strong> • ${fmt(u.diamonds)} Earned</p>
+        <div class="mt-12"><label>Coins Delta (e.g. 10000 or -500)</label><input id="mCoinsDelta" type="number" value="10000" /></div>
+        <div class="mt-12"><label>Earned Coins / Diamonds Delta</label><input id="mDiamondsDelta" type="number" value="0" /></div>
+        <div class="mt-12"><label>Reason</label><input id="mReason" type="text" value="Admin Web Portal Adjustment" /></div>
+        <button class="btn btn-gold mt-16" style="width: 100%;" onclick="submitWalletAdjustment('${esc(uid)}')">Apply Wallet Adjustment</button>
+      `;
+      document.getElementById("modalBackdrop").classList.add("open");
+    };
+
+    window.submitWalletAdjustment = async (uid) => {
+      const cDelta = parseInt(document.getElementById("mCoinsDelta").value || "0", 10);
+      const dDelta = parseInt(document.getElementById("mDiamondsDelta").value || "0", 10);
+      const reason = (document.getElementById("mReason").value || "Admin adjustment").trim().slice(0, 200);
+      try {
+        const userRef = doc(db, "users", uid);
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(userRef);
+          if (!snap.exists()) throw new Error("User not found");
+          const nextCoins = Math.max(0, Number(snap.data().coins || 0) + cDelta);
+          const nextDiamonds = Math.max(0, Number(snap.data().diamonds || 0) + dDelta);
+          tx.update(userRef, { coins: nextCoins, diamonds: nextDiamonds, updatedAt: serverTimestamp() });
+          tx.set(doc(collection(db, "transactions")), {
+            userId: uid,
+            counterpartyId: "WEB_ADMIN",
+            roomId: "",
+            type: "ADMIN_ADJUST",
+            coinsDelta: cDelta,
+            diamondsDelta: dDelta,
+            amountUsd: 0.0,
+            description: reason || "Web admin adjustment",
+            status: "COMPLETED",
+            createdAt: serverTimestamp()
+          });
+        });
+        await writeAdminLog("ADMIN_WALLET_ADJUST", `users/${uid}`, `Coins ${cDelta}, Diamonds ${dDelta}: ${reason}`);
+        window.closeModal();
+        showToast("Wallet updated successfully!");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    };
+
+    window.openEditUserModal = (uid) => {
+      const u = state.users.find((x) => x.userId === uid || x.id === uid);
+      if (!u) return;
+      document.getElementById("modalTitle").textContent = `Edit User: ${u.displayName}`;
+      document.getElementById("modalBody").innerHTML = `
+        <div class="mt-8"><label>Display Name</label><input id="eDisplayName" type="text" value="${esc(u.displayName)}" /></div>
+        <div class="grid-2 mt-12">
+          <div><label>Level (1-500)</label><input id="eLevel" type="number" min="1" max="500" value="${u.userLevel || 1}" /></div>
+          <div><label>Role</label>
+            <select id="eRole">
+              ${["USER", "HOST", "AGENCY_OWNER", "ADMIN"].map((r) => `<option ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="grid-2 mt-12">
+          <div><label>Account Status</label>
+            <select id="eStatus">
+              ${["ACTIVE", "SUSPENDED", "BANNED"].map((s) => `<option ${u.accountStatus === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </div>
+          <div><label>Host &amp; Face Verified</label>
+            <select id="eVerified">
+              <option value="true" ${u.hostVerified ? "selected" : ""}>Verified</option>
+              <option value="false" ${!u.hostVerified ? "selected" : ""}>Not Verified</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn btn-emerald mt-16" style="width: 100%;" onclick="submitUserEdit('${esc(uid)}')">Save User Changes</button>
+      `;
+      document.getElementById("modalBackdrop").classList.add("open");
+    };
+
+    window.submitUserEdit = async (uid) => {
+      const displayName = (document.getElementById("eDisplayName").value || "").trim().slice(0, 60);
+      const userLevel = Math.max(1, Math.min(500, parseInt(document.getElementById("eLevel").value || "1", 10)));
+      const role = document.getElementById("eRole").value;
+      const accountStatus = document.getElementById("eStatus").value;
+      const verified = document.getElementById("eVerified").value === "true";
+      if (!displayName) return showToast("Display name required", true);
+      try {
+        await updateDoc(doc(db, "users", uid), {
+          displayName,
+          userLevel,
+          role,
+          accountStatus,
+          hostVerified: verified,
+          faceVerified: verified,
+          updatedAt: serverTimestamp()
+        });
+        await writeAdminLog("ADMIN_EDIT_USER", `users/${uid}`, `${displayName} (${role}, Lv.${userLevel}, ${accountStatus})`);
+        window.closeModal();
+        showToast("User profile updated!");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    };
+
+    window.renderAdminRooms = () => {
+      const filter = document.getElementById("adminRoomStatusFilter")?.value || "LIVE";
+      const rooms = state.allRooms
+        .filter((r) => filter === "ALL" || r.status === "LIVE")
+        .sort((a, b) => (b.startedAt?.seconds || 0) - (a.startedAt?.seconds || 0));
+      document.getElementById("adminRoomsCount").textContent = rooms.length;
+      document.getElementById("adminRoomsTbody").innerHTML = rooms.map((r) => `
+        <tr>
+          <td>
+            <div style="font-weight: 700;">${esc(r.title)}</div>
+            <div class="muted">${esc(r.hostName)} • <span class="badge ${r.status === "LIVE" ? "badge-emerald" : "badge-muted"}">${esc(r.status)}</span></div>
+          </td>
+          <td>${esc(r.roomType || "LIVE")} • ${fmt(r.viewerCount)} viewers</td>
+          <td>
+            ${r.pkActive ? `<span class="badge badge-coral">PK ON (${r.pkLeftScore || 0}:${r.pkRightScore || 0})</span>` : `<span class="muted">No PK</span>`}
+            ${r.roomLocked ? `<span class="badge badge-gold">Locked</span>` : ""}
+          </td>
+          <td style="color: var(--gold); font-weight: 700;">${fmt(r.totalDiamondsEarned)}</td>
+          <td>
+            <div class="row">
+              ${r.status === "LIVE" ? `<button class="btn btn-danger btn-sm" onclick="adminEndRoom('${esc(r.id)}')">End</button>` : ""}
+              ${r.pkActive ? `<button class="btn btn-gold btn-sm" onclick="adminEndPk('${esc(r.id)}')">End PK</button>` : ""}
+              <button class="btn btn-outline btn-sm" onclick="adminToggleRoomLock('${esc(r.id)}', ${!r.roomLocked})">${r.roomLocked ? "Unlock" : "Lock"}</button>
+              <button class="btn btn-outline btn-sm" onclick="adminDeleteRoom('${esc(r.id)}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+    };
+
+    window.adminEndRoom = async (roomId) => {
+      try {
+        await updateDoc(doc(db, "live_rooms", roomId), { status: "ENDED", pkActive: false, endedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        await writeAdminLog("FORCE_END_ROOM", `live_rooms/${roomId}`, "Ended room from web admin");
+        showToast("Room ended");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.adminEndPk = async (roomId) => {
+      try {
+        await updateDoc(doc(db, "live_rooms", roomId), {
+          pkActive: false, pkMode: "", pkOpponentId: "", pkOpponentName: "", pkOpponentAvatarUrl: "", pkOpponentRoomId: "", pkEndsAtMillis: 0, updatedAt: serverTimestamp()
+        });
+        await writeAdminLog("ADMIN_END_PK", `live_rooms/${roomId}`, "Ended PK from web admin");
+        showToast("PK ended");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.adminToggleRoomLock = async (roomId, lock) => {
+      let pwd = "";
+      if (lock) {
+        pwd = (prompt("Enter room lock password (1-32 chars):", "1234") || "").trim().slice(0, 32);
+        if (!pwd) return;
+      }
+      try {
+        await updateDoc(doc(db, "live_rooms", roomId), {
+          roomLocked: lock,
+          roomPassword: pwd,
+          privateTwoUserOnly: false,
+          ...(lock ? {} : { unlockedUserIds: [] }),
+          updatedAt: serverTimestamp()
+        });
+        showToast(lock ? "Room locked" : "Room unlocked");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.adminDeleteRoom = async (roomId) => {
+      if (!confirm("Delete this room document permanently?")) return;
+      try {
+        await deleteDoc(doc(db, "live_rooms", roomId));
+        await writeAdminLog("ADMIN_DELETE_ROOM", `live_rooms/${roomId}`, "Deleted room");
+        showToast("Room deleted");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    function renderAdminFinance() {
+      const deps = [...state.deposits].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+      const wds = [...state.withdrawals].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+      document.getElementById("adminDepositsCount").textContent = deps.length;
+      document.getElementById("adminWithdrawalsCount").textContent = wds.length;
+
+      document.getElementById("adminDepositsList").innerHTML = deps.length ? deps.map((d) => `
+        <div class="room-card">
+          <div class="between">
+            <strong>${esc(d.userName)} • ${esc(d.paymentMethod)}</strong>
+            <span class="badge ${d.status === "APPROVED" ? "badge-emerald" : d.status === "REJECTED" ? "badge-coral" : "badge-gold"}">${esc(d.status)}</span>
+          </div>
+          <div class="muted">${fmt(Number(d.coins || 0) + Number(d.bonusCoins || 0))} Coins • ₹${fmt(d.amountInr)} • CID: <span class="mono">${esc(d.cidNumber)}</span></div>
+          ${d.status === "PENDING" ? `
+            <div class="row">
+              <button class="btn btn-emerald btn-sm" onclick="resolveDeposit('${esc(d.id)}', true)">Approve + Credit Coins</button>
+              <button class="btn btn-danger btn-sm" onclick="resolveDeposit('${esc(d.id)}', false)">Reject</button>
+            </div>
+          ` : ""}
+        </div>
+      `).join("") : `<p class="muted">No deposit requests yet.</p>`;
+
+      document.getElementById("adminWithdrawalsList").innerHTML = wds.length ? wds.map((w) => `
+        <div class="room-card">
+          <div class="between">
+            <strong>${esc(w.userName)} • $${Number(w.payoutUsd || 0).toFixed(2)}</strong>
+            <span class="badge ${w.status === "APPROVED" ? "badge-emerald" : w.status === "REJECTED" ? "badge-coral" : "badge-gold"}">${esc(w.status)}</span>
+          </div>
+          <div class="muted">${fmt(w.diamondsAmount)} Earned • ${esc(w.payoutMethod)}: <span class="mono">${esc(w.payoutAccount)}</span></div>
+          ${w.status === "PENDING" ? `
+            <div class="row">
+              <button class="btn btn-emerald btn-sm" onclick="resolveWithdrawal('${esc(w.id)}', true)">Approve Payout</button>
+              <button class="btn btn-danger btn-sm" onclick="resolveWithdrawal('${esc(w.id)}', false)">Reject &amp; Refund</button>
+            </div>
+          ` : ""}
+        </div>
+      `).join("") : `<p class="muted">No withdrawal requests yet.</p>`;
+    }
+
+    window.resolveDeposit = async (depId, approve) => {
+      const d = state.deposits.find((x) => x.id === depId);
+      if (!d) return;
+      const newStatus = approve ? "APPROVED" : "REJECTED";
+      const totalCoins = Math.max(1, Number(d.coins || 0) + Number(d.bonusCoins || 0));
+      try {
+        await runTransaction(db, async (tx) => {
+          const depRef = doc(db, "deposits", depId);
+          const snap = await tx.get(depRef);
+          if (snap.data()?.status !== "PENDING") throw new Error("Already processed");
+          tx.update(depRef, { status: newStatus, adminNote: "Processed via Web Admin", updatedAt: serverTimestamp() });
+          if (approve) {
+            tx.update(doc(db, "users", d.userId), { coins: increment(totalCoins), updatedAt: serverTimestamp() });
+            tx.set(doc(collection(db, "transactions")), {
+              userId: d.userId, counterpartyId: "WEB_ADMIN", roomId: "", type: "RECHARGE",
+              coinsDelta: totalCoins, diamondsDelta: 0, amountUsd: Number(d.priceUsd || 0),
+              description: `${d.packageTitle} via ${d.paymentMethod} (CID: ${d.cidNumber})`.slice(0, 200),
+              status: "COMPLETED", createdAt: serverTimestamp()
+            });
+          }
+          tx.set(doc(collection(db, "notifications")), {
+            recipientId: d.userId,
+            title: approve ? "Coins Deposit Approved!" : "Deposit Rejected",
+            body: approve ? `${fmt(totalCoins)} Coins added for CID ${d.cidNumber}.` : `Deposit CID ${d.cidNumber} was rejected.`,
+            category: "WALLET", read: false, createdAt: serverTimestamp()
+          });
+        });
+        await writeAdminLog(`DEPOSIT_${newStatus}`, `deposits/${depId}`, `${d.userName} ${totalCoins} coins`);
+        showToast(`Deposit ${newStatus}`);
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.resolveWithdrawal = async (wdId, approve) => {
+      const w = state.withdrawals.find((x) => x.id === wdId);
+      if (!w) return;
+      const newStatus = approve ? "APPROVED" : "REJECTED";
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, "withdrawals", wdId), { status: newStatus, adminNote: "Web Admin", updatedAt: serverTimestamp() });
+        if (!approve) {
+          batch.update(doc(db, "users", w.userId), { diamonds: increment(Number(w.diamondsAmount || 0)), updatedAt: serverTimestamp() });
+        }
+        batch.set(doc(collection(db, "notifications")), {
+          recipientId: w.userId,
+          title: `Withdrawal ${newStatus}`,
+          body: `Your payout request of ${fmt(w.diamondsAmount)} earned coins was ${newStatus}.`,
+          category: "WALLET", read: false, createdAt: serverTimestamp()
+        });
+        await batch.commit();
+        await writeAdminLog(`WITHDRAWAL_${newStatus}`, `withdrawals/${wdId}`, `${w.userName} $${w.payoutUsd}`);
+        showToast(`Withdrawal ${newStatus}`);
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    function renderAdminReferrals() {
+      document.getElementById("adminReferralsCount").textContent = state.referrals.length;
+      const siteBase = (state.settings?.websiteShareUrl || "https://livestar.site.je").replace(/\/+$/, "");
+      document.getElementById("adminReferralsTbody").innerHTML = state.referrals.map((r) => `
+        <tr>
+          <td><strong>${esc(r.referrerName)}</strong><div class="muted mono">${esc(r.referrerStarId)}</div></td>
+          <td><strong>${esc(r.referredUserName)}</strong><div class="muted mono">${esc(r.referredUserStarId)}</div></td>
+          <td>${r.completedMonths || 0}/${r.requiredMonths || 1} mo • ${Math.floor((r.currentMonthLiveMinutes || 0) / 60)}h/${r.minMonthlyLiveHours || 30}h</td>
+          <td>
+            <span class="badge ${r.status === "PAID" ? "badge-emerald" : "badge-gold"}">${esc(r.status)}</span>
+            <span class="muted">$${Number(r.rewardUsd || 25)}</span>
+          </td>
+          <td>
+            <div class="row">
+              ${r.status !== "PAID" ? `<button class="btn btn-emerald btn-sm" onclick="payReferral('${esc(r.id)}', true)">Pay Bonus</button>` : ""}
+              ${r.status !== "PAID" ? `<button class="btn btn-danger btn-sm" onclick="payReferral('${esc(r.id)}', false)">Reject</button>` : ""}
+              <button class="btn btn-outline btn-sm" onclick="copyString('${esc(`${siteBase}/?ref=${encodeURIComponent(r.referrerStarId || "")}`)}', 'Copied referrer link!')">Link</button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    window.payReferral = async (refId, approve) => {
+      const r = state.referrals.find((x) => x.id === refId);
+      if (!r) return;
+      const newStatus = approve ? "PAID" : "REJECTED";
+      const bonusDiamonds = Math.round(Math.min(500, Math.max(1, Number(r.rewardUsd || 25))) * 10000);
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, "referrals", refId), { status: newStatus, adminNote: "Web Admin", updatedAt: serverTimestamp() });
+        if (approve) {
+          batch.update(doc(db, "users", r.referrerId), { diamonds: increment(bonusDiamonds), updatedAt: serverTimestamp() });
+          batch.set(doc(collection(db, "transactions")), {
+            userId: r.referrerId, counterpartyId: r.referredUserId, roomId: "", type: "REFERRAL_BONUS",
+            coinsDelta: 0, diamondsDelta: bonusDiamonds, amountUsd: Number(r.rewardUsd || 25),
+            description: `$${r.rewardUsd} Referral Bonus for ${r.referredUserName}`.slice(0, 200),
+            status: "COMPLETED", createdAt: serverTimestamp()
+          });
+        }
+        batch.set(doc(collection(db, "notifications")), {
+          recipientId: r.referrerId,
+          title: approve ? `$${r.rewardUsd} Referral Bonus Credited!` : "Referral Updated",
+          body: approve ? `Referral ${r.referredUserName} approved! +${fmt(bonusDiamonds)} Earned Coins credited.` : `Referral for ${r.referredUserName} marked ${newStatus}.`,
+          category: "REWARD", read: false, createdAt: serverTimestamp()
+        });
+        await batch.commit();
+        await writeAdminLog(`REFERRAL_${newStatus}`, `referrals/${refId}`, `${r.referrerName} -> ${r.referredUserName}`);
+        showToast(`Referral ${newStatus}`);
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    const CONFIG_FIELDS = [
+      ["websiteShareUrl", "str"], ["apkDownloadUrl", "str"], ["welcomeCoins", "int"],
+      ["liveHourlyRewardCoins", "int"], ["partyHourlyRewardCoins", "int"], ["liveAutoRewardMinutes", "int"],
+      ["pkMissionRewardCoins", "int"], ["socialShareRewardPoints", "int"], ["socialShareDailyLimit", "int"],
+      ["referralBonusUsd", "num"], ["referralRequiredMonths", "int"], ["referralMinLiveHoursPerMonth", "int"],
+      ["luckyWinChancePercent", "int"], ["luckyBackGiftChancePercent", "int"], ["luckyMaxMultiplier", "int"],
+      ["depositHolderName", "str"], ["depositJazzCashNumber", "str"], ["depositEasyPaisaNumber", "str"],
+      ["depositBankAccountNumber", "str"], ["depositBankName", "str"], ["depositBinanceUsdtAddress", "str"],
+      ["minWithdrawalDiamonds", "int"], ["usdToInrRate", "int"], ["maintenanceMessage", "str"]
+    ];
+
+    function populateSettingsForm() {
+      const s = state.settings || {};
+      CONFIG_FIELDS.forEach(([key]) => {
+        const el = document.getElementById(`cfg_${key}`);
+        if (el && s[key] !== undefined) el.value = s[key];
+      });
+    }
+
+    window.saveBackendSettings = async (ev) => {
+      ev.preventDefault();
+      const s = state.settings || {};
+      const payload = {
+        defaultAgencyCommissionPercent: Number(s.defaultAgencyCommissionPercent ?? 10),
+        platformFeePercent: Number(s.platformFeePercent ?? 20),
+        paymentGatewayLabel: s.paymentGatewayLabel || "JazzCash • EasyPaisa • Bank • Binance USDT",
+        paymentGatewayEnabled: s.paymentGatewayEnabled !== false,
+        maintenanceMode: Boolean(s.maintenanceMode),
+        updatedAt: serverTimestamp()
+      };
+      CONFIG_FIELDS.forEach(([key, kind]) => {
+        const el = document.getElementById(`cfg_${key}`);
+        if (!el) return;
+        if (kind === "int") {
+          const parsed = parseInt(el.value, 10);
+          if (Number.isFinite(parsed)) payload[key] = parsed;
+        } else if (kind === "num") {
+          const parsed = parseFloat(el.value);
+          if (Number.isFinite(parsed)) payload[key] = parsed;
+        } else {
+          payload[key] = el.value.trim();
+        }
+      });
+      if (!Number.isFinite(payload.welcomeCoins)) payload.welcomeCoins = Number(s.welcomeCoins ?? 250);
+      if (!Number.isFinite(payload.minWithdrawalDiamonds) || payload.minWithdrawalDiamonds < 100) {
+        payload.minWithdrawalDiamonds = Math.max(100, Number(s.minWithdrawalDiamonds ?? 100000));
+      }
+      try {
+        await setDoc(doc(db, "platform_settings", "config"), payload, { merge: true });
+        await writeAdminLog("UPDATE_PLATFORM_SETTINGS", "platform_settings/config", "Updated backend config from web admin");
+        showToast("All backend settings saved live!");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    function renderAdminCatalog() {
+      document.getElementById("adminGiftsCount").textContent = state.gifts.length;
+      document.getElementById("adminReportsCount").textContent = state.reports.length;
+
+      document.getElementById("adminGiftsList").innerHTML = state.gifts.map((g) => `
+        <div class="switch-row">
+          <div>
+            <strong>${esc(g.name)}</strong> <span class="badge badge-gold">${esc(g.category)}</span>
+            <div class="muted">${fmt(g.coinPrice)} Coins • ${fmt(g.diamondValue)} Diamonds • ${g.active ? "Active" : "Paused"}</div>
+          </div>
+          <div class="row">
+            <button class="btn btn-outline btn-sm" onclick="toggleGiftActive('${esc(g.id)}', ${!g.active})">${g.active ? "Pause" : "Enable"}</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteDocById('gifts', '${esc(g.id)}', 'Gift deleted')">Del</button>
+          </div>
+        </div>
+      `).join("") || `<p class="muted">No custom gifts in Firestore yet.</p>`;
+
+      document.getElementById("adminBannersList").innerHTML = state.banners.map((b) => `
+        <div class="switch-row">
+          <div><strong>${esc(b.title)}</strong><div class="muted">${esc(b.subtitle)}</div></div>
+          <button class="btn btn-danger btn-sm" onclick="deleteDocById('banners', '${esc(b.id)}', 'Banner deleted')">Del</button>
+        </div>
+      `).join("") || `<p class="muted">No promo banners yet.</p>`;
+
+      document.getElementById("adminReportsList").innerHTML = state.reports.map((r) => `
+        <div class="switch-row">
+          <div>
+            <strong>${esc(r.reason)}</strong> <span class="badge ${r.status === "OPEN" ? "badge-coral" : "badge-emerald"}">${esc(r.status)}</span>
+            <div class="muted">${esc(r.reporterName)}: ${esc(r.details)}</div>
+          </div>
+          ${r.status === "OPEN" ? `<button class="btn btn-emerald btn-sm" onclick="resolveReport('${esc(r.id)}')">Resolve</button>` : ""}
+        </div>
+      `).join("") || `<p class="muted">No open reports.</p>`;
+    }
+
+    window.toggleGiftActive = async (id, active) => {
+      try {
+        await updateDoc(doc(db, "gifts", id), { active, updatedAt: serverTimestamp() });
+        showToast("Gift updated");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.deleteDocById = async (colName, id, okMsg) => {
+      try {
+        await deleteDoc(doc(db, colName, id));
+        showToast(okMsg);
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.resolveReport = async (id) => {
+      try {
+        await updateDoc(doc(db, "reports", id), { status: "RESOLVED", adminReply: "Resolved from Web Admin", updatedAt: serverTimestamp() });
+        showToast("Report marked resolved");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.openNewGiftModal = () => {
+      document.getElementById("modalTitle").textContent = "Add Virtual Gift";
+      document.getElementById("modalBody").innerHTML = `
+        <div><label>Gift Name</label><input id="ngName" type="text" placeholder="Royal Diamond" /></div>
+        <div class="grid-2 mt-12">
+          <div><label>Category</label>
+            <select id="ngCategory">
+              <option>Gift</option><option>Lucky Play</option><option>Lucky</option><option>New</option><option>Engagement</option><option>Fan Club</option><option>Privilege</option>
+            </select>
+          </div>
+          <div><label>Icon Key</label>
+            <select id="ngIcon">
+              <option>crown</option><option>diamond</option><option>rose</option><option>rocket</option><option>castle</option><option>heart</option><option>kiss</option><option>coin</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2 mt-12">
+          <div><label>Coin Price</label><input id="ngCoins" type="number" min="1" value="100" /></div>
+          <div><label>Host Diamonds</label><input id="ngDiamonds" type="number" min="1" value="80" /></div>
+        </div>
+        <button class="btn btn-gold mt-16" style="width: 100%;" onclick="submitNewGift()">Save Gift</button>
+      `;
+      document.getElementById("modalBackdrop").classList.add("open");
+    };
+
+    window.submitNewGift = async () => {
+      const name = (document.getElementById("ngName").value || "").trim().slice(0, 40);
+      const category = document.getElementById("ngCategory").value;
+      const iconKey = document.getElementById("ngIcon").value;
+      const coinPrice = Math.max(1, parseInt(document.getElementById("ngCoins").value || "100", 10));
+      const diamondValue = Math.max(1, parseInt(document.getElementById("ngDiamonds").value || "80", 10));
+      if (!name) return showToast("Gift name required", true);
+      try {
+        await addDoc(collection(db, "gifts"), {
+          name, category, iconKey, coinPrice, diamondValue,
+          luckyReturnEnabled: category.includes("Lucky"),
+          unlit: false, sortOrder: 100, active: true,
+          createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+        window.closeModal();
+        showToast("Virtual gift added!");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.openNewBannerModal = () => {
+      document.getElementById("modalTitle").textContent = "Add Promo Banner";
+      document.getElementById("modalBody").innerHTML = `
+        <div><label>Title</label><input id="nbTitle" type="text" placeholder="Weekend PK Gala" /></div>
+        <div class="mt-12"><label>Subtitle</label><input id="nbSubtitle" type="text" placeholder="Win 2x bonus coins in PK!" /></div>
+        <button class="btn btn-cyan mt-16" style="width: 100%;" onclick="submitNewBanner()">Publish Banner</button>
+      `;
+      document.getElementById("modalBackdrop").classList.add("open");
+    };
+
+    window.submitNewBanner = async () => {
+      const title = (document.getElementById("nbTitle").value || "").trim().slice(0, 80);
+      const subtitle = (document.getElementById("nbSubtitle").value || "").trim().slice(0, 160);
+      if (!title || !subtitle) return showToast("Title and subtitle required", true);
+      try {
+        await addDoc(collection(db, "banners"), {
+          title, subtitle, actionRoute: "discover", imageKey: "stage", active: true,
+          createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+        window.closeModal();
+        showToast("Banner published!");
+      } catch (e) { showToast(e.message, true); }
+    };
+
+    window.closeModal = () => document.getElementById("modalBackdrop").classList.remove("open");
+
+    // Initialize public referral view on first load
+    refreshReferralBannerAndInputs();
+  </script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,10 +34,12 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Verified
@@ -69,8 +72,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -194,51 +202,54 @@ fun PkScoreClashBar(
     rightScore: Long,
     leftLabel: String,
     rightLabel: String,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val total = (leftScore + rightScore).coerceAtLeast(1L)
-    val rawRatio = if (leftScore == 0L && rightScore == 0L) 0.5f else (leftScore.toFloat() / total.toFloat()).coerceIn(0.12f, 0.88f)
+    val rawRatio = if (leftScore == 0L && rightScore == 0L) 0.5f else (leftScore.toFloat() / total.toFloat()).coerceIn(0.14f, 0.86f)
     val animatedRatio by animateFloatAsState(targetValue = rawRatio, label = "pk_ratio")
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(16.dp)
-                .clip(RoundedCornerShape(50))
+                .height(if (compact) 16.dp else 18.dp)
+                .clip(RoundedCornerShape(if (compact) 4.dp else 50.dp))
                 .background(Color(0xFF1A102E))
-                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(50))
+                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(if (compact) 4.dp else 50.dp))
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
+                // Left: Vibrant Pink-Magenta bar matching screenshot
                 Box(
                     contentAlignment = Alignment.CenterStart,
                     modifier = Modifier
                         .weight(animatedRatio)
                         .fillMaxHeight()
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF2D6BFF), Color(0xFF5D5DF8))))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFFF2F7A), Color(0xFFFF5E99))))
                         .padding(horizontal = 8.dp)
                 ) {
                     Text(
                         text = "$leftScore",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
+                        fontSize = 9.5.sp,
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1
                     )
                 }
+                // Right: Bright Sky Cyan-Blue bar matching screenshot
                 Box(
                     contentAlignment = Alignment.CenterEnd,
                     modifier = Modifier
                         .weight(1f - animatedRatio)
                         .fillMaxHeight()
-                        .background(Brush.horizontalGradient(listOf(Color(0xFFFF4D8D), CoralPulse)))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF54C0FF), Color(0xFF1C8DFF))))
                         .padding(horizontal = 8.dp)
                 ) {
                     Text(
                         text = "$rightScore",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
+                        fontSize = 9.5.sp,
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1
@@ -246,13 +257,13 @@ fun PkScoreClashBar(
                 }
             }
 
-            // Center Spark / Lightning Badge
+            // Center Spark Emblem at clash boundary
             Surface(
                 color = StarGold,
                 shape = CircleShape,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(15.dp)
+                    .size(14.dp)
                     .border(1.dp, Color.White, CircleShape)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -260,32 +271,34 @@ fun PkScoreClashBar(
                         imageVector = Icons.Filled.Bolt,
                         contentDescription = null,
                         tint = Color(0xFF221036),
-                        modifier = Modifier.size(10.dp)
+                        modifier = Modifier.size(9.dp)
                     )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(1.dp))
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = leftLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = CyanGlow,
-                fontSize = 9.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = rightLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFFF85B3),
-                fontSize = 9.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        if (!compact && (leftLabel.isNotBlank() || rightLabel.isNotBlank())) {
+            Spacer(modifier = Modifier.height(1.dp))
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = leftLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFFF85B3),
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = rightLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CyanGlow,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -517,20 +530,32 @@ fun VideoPkSplitStage(
                 (room.pkOpponentId.isNotBlank() && it.hostId == room.pkOpponentId)
         }
     }
-    val hostWins = remember(room.hostPkWins, room.hostId, activeUsers) {
-        maxOf(room.hostPkWins, activeUsers.firstOrNull { it.userId == room.hostId }?.pkWinsCount ?: 0L)
+    val hostUser = remember(activeUsers, room.hostId) {
+        activeUsers.firstOrNull { it.userId == room.hostId }
     }
-    val oppWins = remember(oppLiveRoom?.hostPkWins, room.pkOpponentId, activeUsers) {
-        maxOf(
-            oppLiveRoom?.hostPkWins ?: 0L,
-            activeUsers.firstOrNull { it.userId == room.pkOpponentId }?.pkWinsCount ?: 0L
-        )
+    val oppUser = remember(activeUsers, room.pkOpponentId) {
+        activeUsers.firstOrNull { it.userId == room.pkOpponentId }
     }
-    val leftPhotoUrl = room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl }
-    val rightPhotoUrl = oppLiveRoom?.hostCoverPhotoUrl?.ifBlank { oppLiveRoom.hostAvatarUrl }
+    val hostWins = remember(room.hostPkWins, hostUser) {
+        maxOf(room.hostPkWins, hostUser?.pkWinsCount ?: 0L)
+    }
+    val oppWins = remember(oppLiveRoom?.hostPkWins, oppUser) {
+        maxOf(oppLiveRoom?.hostPkWins ?: 0L, oppUser?.pkWinsCount ?: 0L)
+    }
+    val leftPhotoUrl = hostUser?.originalLivePhotoUrl?.ifBlank { hostUser.avatarUrl }
+        ?.ifBlank { room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl } }
+        ?: room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl }
+    val rightPhotoUrl = oppUser?.originalLivePhotoUrl?.ifBlank { oppUser.avatarUrl }
+        ?.ifBlank { oppLiveRoom?.hostCoverPhotoUrl?.ifBlank { oppLiveRoom.hostAvatarUrl } }
         ?.ifBlank { room.pkOpponentAvatarUrl }
+        ?: oppLiveRoom?.hostCoverPhotoUrl?.ifBlank { oppLiveRoom.hostAvatarUrl }
+            ?.ifBlank { room.pkOpponentAvatarUrl }
         ?: room.pkOpponentAvatarUrl
-    val stageShape = if (isFullScreenStage) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
+    val stageShape = if (isFullScreenStage) RoundedCornerShape(0.dp) else RoundedCornerShape(10.dp)
+
+    val remainingSecs = rememberPkRemainingSeconds(room.pkEndsAtMillis, room.pkActive)
+    val leftLeading = room.pkLeftScore >= room.pkRightScore && room.pkLeftScore > 0L
+    val rightLeading = room.pkRightScore > room.pkLeftScore
 
     Box(
         modifier = modifier
@@ -540,15 +565,15 @@ fun VideoPkSplitStage(
                 if (isFullScreenStage) {
                     Modifier
                 } else {
-                    Modifier.border(1.5.dp, StarGold.copy(alpha = 0.6f), stageShape)
+                    Modifier.border(1.dp, Color(0xFF4AD0FF).copy(alpha = 0.45f), stageShape)
                 }
             )
             .background(Color(0xFF0E081C))
             .testTag("video_pk_split_stage")
     ) {
-        // 50/50 Side-by-Side Large Split Video/Photo Frames
+        // 50/50 Side-by-Side Split Video/Original Photo Frames
         Row(modifier = Modifier.fillMaxSize()) {
-            // LEFT SIDE: Host Live Video or Full-Height Picture
+            // LEFT SIDE: Host Live Video or Full-Height Original Photo
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -585,7 +610,7 @@ fun VideoPkSplitStage(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0x44000000), Color.Transparent, Color(0x88000000))
+                                listOf(Color(0x36000000), Color.Transparent, Color(0x78000000))
                             )
                         )
                 )
@@ -595,16 +620,17 @@ fun VideoPkSplitStage(
                         color = CoralPulse,
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
-                            .align(Alignment.Center)
+                            .align(Alignment.TopCenter)
+                            .padding(top = 26.dp)
                             .clickable(onClick = onRequestStreamPermissions)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Icon(Icons.Filled.Videocam, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Enable Cam", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                            Icon(Icons.Filled.Videocam, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Enable Cam", color = Color.White, style = MaterialTheme.typography.labelSmall, fontSize = 9.sp)
                         }
                     }
                 }
@@ -615,20 +641,64 @@ fun VideoPkSplitStage(
                         compact = true,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(6.dp)
+                            .padding(5.dp)
                     )
                 }
 
+                // Armored Center VS Emblem for Left Host
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(end = 10.dp)
+                ) {
+                    if (leftLeading) {
+                        PkWinMultiplierBadge(modifier = Modifier.padding(bottom = 3.dp))
+                    }
+                    PkArmoredShieldCrest(
+                        avatarUrl = leftPhotoUrl,
+                        displayName = room.hostName,
+                        borderGradient = listOf(Color(0xFFFFD54F), Color(0xFFFF3D77)),
+                        glowColor = Color(0xFF33B5FF),
+                        onClick = { onInspectSide?.invoke("LEFT") }
+                    )
+                }
+
+                // Bottom-left flower/supporter badges matching reference
                 if (!isFullScreenStage) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(8.dp)
+                            .padding(6.dp)
                     ) {
                         Surface(
-                            color = Color(0x991C2B6B),
+                            color = Color(0xCCFFE0F0),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .border(1.5.dp, Color.White, CircleShape)
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (!isHost && onQuickBoostSide != null) {
+                                        onQuickBoostSide("LEFT")
+                                    } else {
+                                        onInspectSide?.invoke("LEFT")
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Favorite,
+                                    contentDescription = "Support ${room.hostName}",
+                                    tint = Color(0xFFFF4081),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            color = Color(0x9920143E),
                             shape = RoundedCornerShape(50),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
@@ -639,26 +709,27 @@ fun VideoPkSplitStage(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                         if (!isHost && onQuickBoostSide != null) {
                             Surface(
-                                color = ElectricViolet,
+                                color = Color(0xFFFF2F7A),
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .clickable { onQuickBoostSide("LEFT") }
                             ) {
                                 Text(
-                                    text = "+ Gift",
+                                    text = "+Gift",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    fontSize = 9.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -666,15 +737,7 @@ fun VideoPkSplitStage(
                 }
             }
 
-            // Center vertical divider line
-            Box(
-                modifier = Modifier
-                    .width(2.5.dp)
-                    .fillMaxHeight()
-                    .background(Brush.verticalGradient(listOf(StarGold, CoralPulse, ElectricViolet)))
-            )
-
-            // RIGHT SIDE: Opponent Full-Height Picture / Streamer Card
+            // RIGHT SIDE: Challenger Full-Height Original Photo / Streamer Card
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -701,26 +764,10 @@ fun VideoPkSplitStage(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0x44000000), Color.Transparent, Color(0x88000000))
+                                listOf(Color(0x36000000), Color.Transparent, Color(0x78000000))
                             )
                         )
                 )
-
-                if (rightPhotoUrl.isBlank()) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(horizontal = 8.dp)
-                    ) {
-                        UserAvatar(
-                            avatarUrl = rightPhotoUrl,
-                            displayName = room.pkOpponentName,
-                            size = 84.dp,
-                            online = true
-                        )
-                    }
-                }
 
                 if (oppWins > 0L) {
                     PkLiveWinsPictureBadge(
@@ -728,33 +775,52 @@ fun VideoPkSplitStage(
                         compact = true,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(6.dp)
+                            .padding(5.dp)
+                    )
+                }
+
+                // Armored Center VS Emblem for Right Challenger + WIN x2 Badge when winning
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(start = 10.dp)
+                ) {
+                    if (rightLeading) {
+                        PkWinMultiplierBadge(modifier = Modifier.padding(bottom = 3.dp))
+                    }
+                    PkArmoredShieldCrest(
+                        avatarUrl = rightPhotoUrl,
+                        displayName = room.pkOpponentName.ifBlank { "Challenger" },
+                        borderGradient = listOf(Color(0xFFFF7A00), Color(0xFFFFD54F)),
+                        glowColor = Color(0xFFFF7A00),
+                        onClick = { onInspectSide?.invoke("RIGHT") }
                     )
                 }
 
                 if (!isFullScreenStage) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(8.dp)
+                            .padding(6.dp)
                     ) {
                         if (!isHost && onQuickBoostSide != null) {
                             Surface(
-                                color = CoralPulse,
+                                color = Color(0xFF1C8DFF),
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .clickable { onQuickBoostSide("RIGHT") }
                             ) {
                                 Text(
-                                    text = "+ Gift",
+                                    text = "+Gift",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    fontSize = 9.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -770,14 +836,109 @@ fun VideoPkSplitStage(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
+                        }
+                        Surface(
+                            color = Color(0xCCFFEAF3),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .border(1.5.dp, Color.White, CircleShape)
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (!isHost && onQuickBoostSide != null) {
+                                        onQuickBoostSide("RIGHT")
+                                    } else {
+                                        onInspectSide?.invoke("RIGHT")
+                                    }
+                                }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = "Support ${room.pkOpponentName}",
+                                    tint = StarGold,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+
+        // Jagged Glowing Cyan-White Electric Lightning Divider down center seam
+        Canvas(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .width(34.dp)
+                .fillMaxHeight()
+        ) {
+            val midX = size.width / 2f
+            val h = size.height
+            val boltPath = Path().apply {
+                moveTo(midX + 3f, 0f)
+                lineTo(midX - 5f, h * 0.14f)
+                lineTo(midX + 5f, h * 0.24f)
+                lineTo(midX - 9f, h * 0.39f)
+                lineTo(midX + 9f, h * 0.49f)
+                lineTo(midX - 11f, h * 0.62f)
+                lineTo(midX + 7f, h * 0.74f)
+                lineTo(midX - 4f, h * 0.87f)
+                lineTo(midX + 2f, h)
+            }
+            // Outer electric cyan glow
+            drawPath(
+                path = boltPath,
+                color = Color(0xFF4FD8FF).copy(alpha = 0.55f),
+                style = Stroke(width = 16f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = boltPath,
+                color = Color(0xFF7BE8FF).copy(alpha = 0.85f),
+                style = Stroke(width = 8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            // Inner razor-sharp white lightning core
+            drawPath(
+                path = boltPath,
+                color = Color.White,
+                style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            // Side electric sparks at mid height
+            val sparkLeft = Path().apply {
+                moveTo(midX - 2f, h * 0.48f)
+                lineTo(midX - 13f, h * 0.44f)
+                lineTo(midX - 9f, h * 0.52f)
+            }
+            val sparkRight = Path().apply {
+                moveTo(midX + 4f, h * 0.54f)
+                lineTo(midX + 14f, h * 0.50f)
+                lineTo(midX + 11f, h * 0.58f)
+            }
+            drawPath(sparkLeft, color = Color(0xFF7BE8FF), style = Stroke(width = 3f, cap = StrokeCap.Round))
+            drawPath(sparkRight, color = Color(0xFFFFD56B), style = Stroke(width = 3f, cap = StrokeCap.Round))
+        }
+
+        // Top Center "PK mm:ss" Pill inside split stage
+        Surface(
+            color = Color(0xAA0C0719),
+            shape = RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .border(0.8.dp, Color(0xFF4FD8FF).copy(alpha = 0.65f), RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp))
+        ) {
+            Text(
+                text = "PK ${formatDuration(remainingSecs)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 9.5.sp,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+            )
         }
 
         if (showHeaderOverlay) {
@@ -793,6 +954,63 @@ fun VideoPkSplitStage(
                     .padding(8.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun PkWinMultiplierBadge(modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier
+    ) {
+        Surface(
+            color = Color(0xFFFF8800),
+            shape = RoundedCornerShape(6.dp),
+            modifier = Modifier.border(1.2.dp, Color(0xFFFFF1A8), RoundedCornerShape(6.dp))
+        ) {
+            Text(
+                text = "WIN",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.6.sp,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+            )
+        }
+        Text(
+            text = "x2",
+            color = Color(0xFFFFE066),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+    }
+}
+
+@Composable
+private fun PkArmoredShieldCrest(
+    avatarUrl: String,
+    displayName: String,
+    borderGradient: List<Color>,
+    glowColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(54.dp)
+            .clip(CircleShape)
+            .background(glowColor.copy(alpha = 0.22f))
+            .border(2.5.dp, Brush.linearGradient(borderGradient), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(3.dp)
+    ) {
+        UserAvatar(
+            avatarUrl = avatarUrl,
+            displayName = displayName,
+            size = 44.dp,
+            online = true
+        )
     }
 }
 
@@ -815,12 +1033,24 @@ fun AudioPkPartyBanner(
             onEndPk()
         }
     }
-    val hostWins = remember(room.hostPkWins, room.hostId, activeUsers) {
-        maxOf(room.hostPkWins, activeUsers.firstOrNull { it.userId == room.hostId }?.pkWinsCount ?: 0L)
+    val hostUser = remember(activeUsers, room.hostId) {
+        activeUsers.firstOrNull { it.userId == room.hostId }
     }
-    val oppWins = remember(room.pkOpponentId, activeUsers) {
-        activeUsers.firstOrNull { it.userId == room.pkOpponentId }?.pkWinsCount ?: 0L
+    val oppUser = remember(activeUsers, room.pkOpponentId) {
+        activeUsers.firstOrNull { it.userId == room.pkOpponentId }
     }
+    val hostWins = remember(room.hostPkWins, hostUser) {
+        maxOf(room.hostPkWins, hostUser?.pkWinsCount ?: 0L)
+    }
+    val oppWins = remember(oppUser) {
+        oppUser?.pkWinsCount ?: 0L
+    }
+    val hostResolvedAvatar = hostUser?.originalLivePhotoUrl?.ifBlank { hostUser.avatarUrl }
+        ?.ifBlank { room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl } }
+        ?: room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl }
+    val oppResolvedAvatar = oppUser?.originalLivePhotoUrl?.ifBlank { oppUser.avatarUrl }
+        ?.ifBlank { room.pkOpponentAvatarUrl }
+        ?: room.pkOpponentAvatarUrl
 
     Surface(
         color = Color(0xCC1E123B),
@@ -846,7 +1076,7 @@ fun AudioPkPartyBanner(
                         .padding(vertical = 1.dp)
                 ) {
                     Box {
-                        UserAvatar(room.hostAvatarUrl, room.hostName, size = 26.dp, online = true)
+                        UserAvatar(hostResolvedAvatar, room.hostName, size = 26.dp, online = true)
                         Icon(
                             imageVector = Icons.Filled.Mic,
                             contentDescription = null,
@@ -962,7 +1192,7 @@ fun AudioPkPartyBanner(
                     }
                     Spacer(modifier = Modifier.width(5.dp))
                     Box {
-                        UserAvatar(room.pkOpponentAvatarUrl, room.pkOpponentName.ifBlank { "Challenger" }, size = 26.dp, online = true)
+                        UserAvatar(oppResolvedAvatar, room.pkOpponentName.ifBlank { "Challenger" }, size = 26.dp, online = true)
                         Icon(
                             imageVector = Icons.Filled.Mic,
                             contentDescription = null,
@@ -1591,11 +1821,11 @@ fun PkSendersAndReactionsBar(
     val totalSendersPoints = leftSenders.sumOf { it.totalCoins } + rightSenders.sumOf { it.totalCoins }
 
     Surface(
-        color = Color(0xCC160D2A),
+        color = Color(0xCC120B24),
         shape = RoundedCornerShape(10.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, StarGold.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+            .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
             .testTag("pk_senders_reactions_bar")
     ) {
         Column(
@@ -1604,59 +1834,115 @@ fun PkSendersAndReactionsBar(
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
+            // Screenshot Top Row: 3 Left Pink supporter circles + Live Sender Ticker + 3 Right Blue supporter circles
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.clickable { onInspectSide("LEFT") }
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.CardGiftcard,
-                        contentDescription = null,
-                        tint = StarGold,
-                        modifier = Modifier.size(10.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
+                    repeat(3) { idx ->
+                        val sender = leftSenders.getOrNull(idx)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF7B144B))
+                                .border(1.2.dp, Color(0xFFFF4D8D), CircleShape)
+                        ) {
+                            if (sender != null && sender.avatarUrl.isNotBlank()) {
+                                UserAvatar(
+                                    avatarUrl = sender.avatarUrl,
+                                    displayName = sender.displayName,
+                                    size = 20.dp,
+                                    online = false
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.CardGiftcard,
+                                    contentDescription = "Left supporter seat",
+                                    tint = Color(0xFFFFB2CE),
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                ) {
                     val liveTicker = when {
                         topLeft != null && topRight != null ->
-                            "Senders: ${topLeft.displayName} +${topLeft.totalCoins} pts | ${topRight.displayName} +${topRight.totalCoins} pts"
+                            "${topLeft.displayName} +${topLeft.totalCoins} | ${topRight.displayName} +${topRight.totalCoins}"
                         topLeft != null ->
-                            "Sending now: ${topLeft.displayName} • +${topLeft.totalCoins} pts (Total $totalSendersPoints pts)"
+                            "${topLeft.displayName} +${topLeft.totalCoins} pts"
                         topRight != null ->
-                            "Sending now: ${topRight.displayName} • +${topRight.totalCoins} pts (Total $totalSendersPoints pts)"
+                            "${topRight.displayName} +${topRight.totalCoins} pts"
                         else ->
-                            "Send gifts in PK • Senders & Points appear live here"
+                            "PK Senders"
                     }
                     Text(
                         text = liveTicker,
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         color = if (totalSendersPoints > 0L) StarGold else Color(0xFFD0C9E8),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
-                }
-                if (onOpenResults != null) {
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Surface(
-                        color = CyanGlow.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onOpenResults)
-                    ) {
+                    if (onOpenResults != null) {
                         Text(
                             text = "PK Results",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 8.5.sp,
+                            fontSize = 8.sp,
                             color = CyanGlow,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            modifier = Modifier.clickable(onClick = onOpenResults)
                         )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { onInspectSide("RIGHT") }
+                ) {
+                    repeat(3) { idx ->
+                        val sender = rightSenders.getOrNull(idx)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF103F75))
+                                .border(1.2.dp, Color(0xFF33A1FF), CircleShape)
+                        ) {
+                            if (sender != null && sender.avatarUrl.isNotBlank()) {
+                                UserAvatar(
+                                    avatarUrl = sender.avatarUrl,
+                                    displayName = sender.displayName,
+                                    size = 20.dp,
+                                    online = false
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.CardGiftcard,
+                                    contentDescription = "Right supporter seat",
+                                    tint = Color(0xFFAAD9FF),
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1672,7 +1958,7 @@ fun PkSendersAndReactionsBar(
                     dislikesCount = room.pkLeftDislikes,
                     myVote = room.pkUserReactions["${currentUserId}_LEFT"].orEmpty(),
                     senders = leftSenders,
-                    accentColor = CyanGlow,
+                    accentColor = Color(0xFFFF4D8D),
                     onLike = { onReactSide("LEFT", true) },
                     onDislike = { onReactSide("LEFT", false) },
                     onInspect = { onInspectSide("LEFT") },
@@ -1683,7 +1969,7 @@ fun PkSendersAndReactionsBar(
                 Box(
                     modifier = Modifier
                         .width(1.dp)
-                        .height(48.dp)
+                        .height(44.dp)
                         .background(Color.White.copy(alpha = 0.16f))
                 )
                 Spacer(modifier = Modifier.width(5.dp))
@@ -1695,7 +1981,7 @@ fun PkSendersAndReactionsBar(
                     dislikesCount = room.pkRightDislikes,
                     myVote = room.pkUserReactions["${currentUserId}_RIGHT"].orEmpty(),
                     senders = rightSenders,
-                    accentColor = CoralPulse,
+                    accentColor = Color(0xFF33A1FF),
                     onLike = { onReactSide("RIGHT", true) },
                     onDislike = { onReactSide("RIGHT", false) },
                     onInspect = { onInspectSide("RIGHT") },

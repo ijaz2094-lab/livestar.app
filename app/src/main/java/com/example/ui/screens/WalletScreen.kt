@@ -911,6 +911,7 @@ fun WalletScreen(
                     val filters = listOf(
                         "ALL" to "All",
                         "PK_REWARD" to "PK Rewards",
+                        "VISITOR_BOX_REWARD" to "40c Box",
                         "RECHARGE" to "Deposits",
                         "GIFT_SENT" to "Gifts Sent",
                         "GIFT_RECEIVED" to "Earnings"

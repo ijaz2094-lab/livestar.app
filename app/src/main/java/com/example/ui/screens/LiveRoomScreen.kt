@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Shield
@@ -107,13 +108,18 @@ import com.example.data.model.LuckyPlayRecord
 import com.example.data.model.LuckyPlayResult
 import com.example.data.model.PkBattleRecord
 import com.example.data.model.PlatformSettings
+import com.example.data.model.RoomKickOption
 import com.example.data.model.RoomMoreOptions
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.VirtualGift
+import com.example.data.model.BUILT_IN_GIFT_CATALOG_ITEMS
 import com.example.data.model.findShopItemById
+import com.example.data.model.resolvedCrownSeats
 import com.example.data.preferences.BetaOptionsState
 import com.example.ui.components.BindPipLifecycleController
+import com.example.ui.components.CenterGiftShowcaseOverlay
+import com.example.ui.components.GIFT_SHOWCASE_DURATION_MS
 import com.example.ui.components.GiftBadge
 import com.example.ui.components.KeyRoomPasswordDialog
 import com.example.ui.components.LocalIsInPipMode
@@ -181,17 +187,23 @@ fun LiveRoomScreen(
     onInviteGuest: (String, UserProfile) -> Unit,
     onVacateSeat: (String) -> Unit,
     onToggleSeatLock: (String, Boolean) -> Unit,
+    onToggleAllSeatsLock: (Boolean) -> Unit = {},
     onToggleSeatMic: (String, Boolean) -> Unit,
+    onToggleSeatCamera: (String, Boolean) -> Unit = { _, _ -> },
     onSyncHostMicMuted: (Boolean) -> Unit = {},
-    onRequestAudioCall: () -> Unit = {},
+    onToggleHostCamera: (Boolean) -> Unit = {},
+    onRequestAudioCall: (requestedSeatId: String, requestedSeatIndex: Long) -> Unit = { _, _ -> },
     onAttendAudioCall: (LiveAudioCall) -> Unit = {},
     onAttendAllAudioCalls: () -> Unit = {},
+    onRejectAudioCall: (callerId: String, callerName: String) -> Unit = { _, _ -> },
     onSetAudioCallOnAir: (String, Boolean) -> Unit = { _, _ -> },
     onToggleAudioCallMic: (String, Boolean) -> Unit = { _, _ -> },
     onCutAudioCall: (String) -> Unit = {},
     onCutAllAudioCalls: () -> Unit = {},
     onToggleMuteUser: (String, Boolean) -> Unit,
     onBlockUser: (String) -> Unit,
+    onKickOrBlockUser: (String, String, RoomKickOption) -> Unit = { _, _, _ -> },
+    onAllowUserBack: (String, String) -> Unit = { _, _ -> },
     onToggleModerator: (String, Boolean) -> Unit,
     onUpdateRoomLock: (locked: Boolean, password: String, privateTwoUserOnly: Boolean, resetUnlockedUsers: Boolean) -> Unit = { _, _, _, _ -> },
     onUpdateRoomMoreOptions: (options: RoomMoreOptions, notice: String?) -> Unit = { _, _ -> },
@@ -204,6 +216,10 @@ fun LiveRoomScreen(
     onOpenRoom: (String) -> Unit = {},
     onOpenShop: () -> Unit = {},
     onGoToWallet: () -> Unit,
+    claimingVisitorBox: Boolean = false,
+    latestVisitorBoxCoins: Long? = null,
+    onClaimVisitorWatchBox: (onClaimed: () -> Unit) -> Unit = {},
+    onClearVisitorBoxCelebration: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -211,9 +227,26 @@ fun LiveRoomScreen(
 
     val room = (roomState as? UiState.Success)?.data
     val isHost = room?.hostId == currentUser.userId
-    val isMod = room?.moderatorIds?.contains(currentUser.userId) == true
+    // Strictly Host-only room, seat, mic & video camera instructions
+    val isMod = false
     val isMuted = room?.mutedUserIds?.contains(currentUser.userId) == true
     val isBlocked = room?.blockedUserIds?.contains(currentUser.userId) == true
+    var currentNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    val kickUntilMillis = room?.kickedUntilByUser?.get(currentUser.userId) ?: 0L
+    LaunchedEffect(room?.id, kickUntilMillis) {
+        currentNowMillis = System.currentTimeMillis()
+        while (kickUntilMillis > System.currentTimeMillis()) {
+            delay(1_000L)
+            currentNowMillis = System.currentTimeMillis()
+        }
+    }
+    val remainingKickMillis = if (!isHost && currentUser.role != "ADMIN") {
+        (kickUntilMillis - currentNowMillis).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val isTimedKicked = remainingKickMillis > 0L
+    val isKickedOrBlocked = !isHost && currentUser.role != "ADMIN" && (isBlocked || isTimedKicked)
     val isAuthorizedForRoom = room != null && room.status == "LIVE" && (
         !room.roomLocked ||
             isHost ||
@@ -233,6 +266,7 @@ fun LiveRoomScreen(
     var showCallManagerSheet by remember { mutableStateOf(false) }
     var giftPkSide by remember { mutableStateOf("LEFT") }
     var showControlsSheet by remember { mutableStateOf(false) }
+    var kickTargetUser by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showMoreOptionsSheet by remember { mutableStateOf(false) }
     var showRoomLockDialog by remember { mutableStateOf(false) }
     var showInviteSeatId by remember { mutableStateOf<String?>(null) }
@@ -240,10 +274,12 @@ fun LiveRoomScreen(
     var useFrontCamera by remember { mutableStateOf(true) }
     var hostMicMuted by remember { mutableStateOf(false) }
     var pendingCallAfterAudioPerm by remember { mutableStateOf(false) }
+    var pendingCameraAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var inspectedProfile by remember { mutableStateOf<UserProfile?>(null) }
     var inspectPkSide by remember { mutableStateOf<String?>(null) }
     var lastLiveSnapshot by remember { mutableStateOf<LiveRoom?>(null) }
     var liveElapsedSeconds by remember { mutableStateOf(0L) }
+    var visitorBoxElapsedSeconds by remember(room?.id) { mutableStateOf(0L) }
 
     val leftPkSenders = remember(messages, activeUsers, room?.pkActive) {
         if (room?.pkActive == true) aggregatePkGiftSenders(messages, activeUsers, "LEFT") else emptyList()
@@ -260,10 +296,9 @@ fun LiveRoomScreen(
         onDispose { audioEngine.release() }
     }
 
-    var hasStreamPermissions by remember {
+    var hasCameraPermission by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
     }
     var hasAudioPermission by remember {
@@ -271,31 +306,56 @@ fun LiveRoomScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var hasStreamPermissions by remember {
+        mutableStateOf(hasCameraPermission && hasAudioPermission)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         val camOk = result[Manifest.permission.CAMERA] == true
         val micOk = result[Manifest.permission.RECORD_AUDIO] == true
-        hasAudioPermission = micOk
-        hasStreamPermissions = camOk && micOk
+        hasCameraPermission = camOk || hasCameraPermission
+        hasAudioPermission = micOk || hasAudioPermission
+        hasStreamPermissions = hasCameraPermission && hasAudioPermission
+        if (hasCameraPermission) {
+            pendingCameraAction?.invoke()
+            pendingCameraAction = null
+        }
     }
+
+    val cameraOnlyPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+        hasStreamPermissions = granted && hasAudioPermission
+        if (granted) {
+            pendingCameraAction?.invoke()
+        }
+        pendingCameraAction = null
+    }
+
+    var pendingCallRequestTarget by remember { mutableStateOf<Pair<String, Long>?>(null) }
 
     val audioOnlyPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasAudioPermission = granted
+        hasStreamPermissions = hasCameraPermission && granted
         if (pendingCallAfterAudioPerm) {
             pendingCallAfterAudioPerm = false
-            onRequestAudioCall()
+            val target = pendingCallRequestTarget ?: ("" to -1L)
+            pendingCallRequestTarget = null
+            onRequestAudioCall(target.first, target.second)
         }
     }
 
-    val triggerAudioCallRequest = {
+    val triggerAudioCallRequest: (String, Long) -> Unit = { seatId, seatIdx ->
         if (hasAudioPermission) {
-            onRequestAudioCall()
+            onRequestAudioCall(seatId, seatIdx)
         } else {
             pendingCallAfterAudioPerm = true
+            pendingCallRequestTarget = seatId to seatIdx
             audioOnlyPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
@@ -307,11 +367,33 @@ fun LiveRoomScreen(
         audioCalls.any { it.callStatus == "ON_AIR" }
     }
 
-    LaunchedEffect(room?.id, room?.status, isHost, hostMicMuted, myAudioCall?.callStatus, myAudioCall?.micMuted, hasOnAirCallers, hasAudioPermission, isAuthorizedForRoom, isBlocked) {
-        val roomLive = room != null && room.status == "LIVE" && !isBlocked && isAuthorizedForRoom
+    LaunchedEffect(room?.id, room?.status, isHost, hostMicMuted, myAudioCall?.callStatus, myAudioCall?.micMuted, hasOnAirCallers, hasAudioPermission, isAuthorizedForRoom, isKickedOrBlocked) {
+        val roomLive = room != null && room.status == "LIVE" && !isKickedOrBlocked && isAuthorizedForRoom
         val inVoiceCall = roomLive && ((isHost && hasOnAirCallers) || myAudioCall?.callStatus == "ON_AIR")
         val micOpen = if (isHost) !hostMicMuted else (myAudioCall?.callStatus == "ON_AIR" && !myAudioCall.micMuted)
         audioEngine.updateCallAudioState(inActiveVoiceCall = inVoiceCall, micOpen = micOpen)
+    }
+
+    val myOccupiedSeat = remember(seats, currentUser.userId) {
+        seats.firstOrNull { it.guestId == currentUser.userId && it.seatStatus == "OCCUPIED" }
+    }
+    LaunchedEffect(myOccupiedSeat?.cameraEnabled, isHost, hasCameraPermission) {
+        if (!isHost && myOccupiedSeat?.cameraEnabled == true && !hasCameraPermission) {
+            cameraOnlyPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    LaunchedEffect(isKickedOrBlocked) {
+        if (isKickedOrBlocked) {
+            showGiftsSheet = false
+            showControlsSheet = false
+            showCallManagerSheet = false
+            showMoreOptionsSheet = false
+            showPkSheet = false
+            showInviteSeatId = null
+            kickTargetUser = null
+            inspectedProfile = null
+        }
     }
 
     LaunchedEffect(isHost, room?.roomType) {
@@ -342,8 +424,17 @@ fun LiveRoomScreen(
         }
     }
 
-    LaunchedEffect(room?.id, room?.status, isHost, room?.roomType) {
-        if (room != null && room.status == "LIVE" && isHost) {
+    val onCrownSeat = remember(room?.roomType, room?.crownSeatCount, seats, currentUser.userId) {
+        room != null && room.roomType != "LIVE" && seats.any {
+            it.seatStatus == "OCCUPIED" &&
+                it.guestId == currentUser.userId &&
+                it.seatIndex < room.resolvedCrownSeats()
+        }
+    }
+    val qualifiesForAutoReward = room != null && room.status == "LIVE" && (isHost || onCrownSeat)
+
+    LaunchedEffect(room?.id, room?.status, room?.roomType, qualifiesForAutoReward) {
+        if (room != null && room.status == "LIVE" && qualifiesForAutoReward) {
             val isParty = room.roomType != "LIVE"
             while (true) {
                 delay(60_000L)
@@ -352,17 +443,41 @@ fun LiveRoomScreen(
         }
     }
 
+    LaunchedEffect(room?.id, room?.status, isHost, isAuthorizedForRoom, isKickedOrBlocked) {
+        if (room != null && room.status == "LIVE" && !isHost && isAuthorizedForRoom && !isKickedOrBlocked) {
+            while (true) {
+                delay(1_000L)
+                if (visitorBoxElapsedSeconds < UserProfile.VISITOR_BOX_WAIT_SECONDS) {
+                    visitorBoxElapsedSeconds += 1L
+                }
+            }
+        }
+    }
+
+    val handleVisitorBoxClick: () -> Unit = {
+        if (room != null && room.status == "LIVE" && !isHost) {
+            val remaining = (UserProfile.VISITOR_BOX_WAIT_SECONDS - visitorBoxElapsedSeconds).coerceAtLeast(0L)
+            if (remaining > 0L) {
+                onShowNotice("Stay ${formatDuration(remaining)} more in this room to open your 40-Coin Box!")
+            } else {
+                onClaimVisitorWatchBox {
+                    visitorBoxElapsedSeconds = 0L
+                }
+            }
+        }
+    }
+
     var hasEnteredAuthorizedRoom by remember(room?.id) { mutableStateOf(false) }
-    LaunchedEffect(room?.id, room?.status, isAuthorizedForRoom, isBlocked) {
-        if (room != null && room.status == "LIVE" && isAuthorizedForRoom && !isBlocked && !hasEnteredAuthorizedRoom) {
+    LaunchedEffect(room?.id, room?.status, isAuthorizedForRoom, isKickedOrBlocked) {
+        if (room != null && room.status == "LIVE" && isAuthorizedForRoom && !isKickedOrBlocked && !hasEnteredAuthorizedRoom) {
             hasEnteredAuthorizedRoom = true
             onEnterRoom(room.hostId == currentUser.userId, currentUser)
         }
     }
 
     // Also trigger 5s entrance animation if profile/equippedRideId finishes syncing right after entering
-    LaunchedEffect(room?.id, isAuthorizedForRoom, isBlocked, currentUser.equippedRideId, currentUser.userId) {
-        if (room != null && room.status == "LIVE" && isAuthorizedForRoom && !isBlocked &&
+    LaunchedEffect(room?.id, isAuthorizedForRoom, isKickedOrBlocked, currentUser.equippedRideId, currentUser.userId) {
+        if (room != null && room.status == "LIVE" && isAuthorizedForRoom && !isKickedOrBlocked &&
             currentUser.userId.isNotBlank() && currentUser.equippedRideId.isNotBlank() && hasEnteredAuthorizedRoom
         ) {
             onAnnounceEquippedRide(currentUser)
@@ -386,7 +501,7 @@ fun LiveRoomScreen(
 
     LaunchedEffect(activeGiftBurst?.id) {
         if (activeGiftBurst != null) {
-            delay(2800L)
+            delay(GIFT_SHOWCASE_DURATION_MS)
             onClearGiftBurst()
         }
     }
@@ -400,7 +515,7 @@ fun LiveRoomScreen(
 
     LaunchedEffect(latestLuckyResult) {
         if (latestLuckyResult != null) {
-            delay(3600L)
+            delay(GIFT_SHOWCASE_DURATION_MS)
             onClearLuckyResult()
         }
     }
@@ -409,7 +524,7 @@ fun LiveRoomScreen(
     BindPipLifecycleController(
         enabled = betaOptions.pipEnabled,
         autoEnter = betaOptions.autoPipEnabled,
-        active = room != null && room.status == "LIVE" && !isBlocked && isAuthorizedForRoom,
+        active = room != null && room.status == "LIVE" && !isKickedOrBlocked && isAuthorizedForRoom,
         aspectWidth = 9,
         aspectHeight = 16
     )
@@ -469,8 +584,12 @@ fun LiveRoomScreen(
                                     .padding(24.dp)
                             ) {
                                 if (summaryRoom != null) {
+                                    val endedHostAvatar = activeUsers.firstOrNull { it.userId == summaryRoom.hostId }
+                                        ?.let { it.originalLivePhotoUrl.ifBlank { it.avatarUrl } }
+                                        ?.ifBlank { summaryRoom.hostCoverPhotoUrl.ifBlank { summaryRoom.hostAvatarUrl } }
+                                        ?: summaryRoom.hostCoverPhotoUrl.ifBlank { summaryRoom.hostAvatarUrl }
                                     UserAvatar(
-                                        avatarUrl = summaryRoom.hostAvatarUrl,
+                                        avatarUrl = endedHostAvatar,
                                         displayName = hostDisplay,
                                         size = 76.dp,
                                         online = false
@@ -553,19 +672,44 @@ fun LiveRoomScreen(
                         }
                     }
                 }
-                isBlocked -> {
+                isKickedOrBlocked -> {
+                    val waitSec = (remainingKickMillis / 1000L).coerceAtLeast(1L)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(24.dp)
+                            .testTag("room_kicked_or_blocked_view")
                     ) {
-                        Icon(Icons.Filled.Block, contentDescription = null, tint = CoralPulse, modifier = Modifier.size(48.dp))
+                        Icon(Icons.Filled.Block, contentDescription = null, tint = CoralPulse, modifier = Modifier.size(52.dp))
                         Spacer(modifier = Modifier.height(12.dp))
-                        Text("You were blocked from this room", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = onBack) { Text("Return Home") }
+                        Text(
+                            text = if (isBlocked) "You were blocked from this room" else "You were removed from this room",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (isBlocked) {
+                                "${room.hostName} permanently restricted access unless allowed back."
+                            } else {
+                                "${room.hostName} removed you. Re-entry unlocks in ${formatDuration(waitSec)}."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = StarGold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Button(
+                            onClick = onBack,
+                            colors = ButtonDefaults.buttonColors(containerColor = CoralPulse),
+                            modifier = Modifier.testTag("kicked_return_home_button")
+                        ) {
+                            Text("Return Home", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
                 !isAuthorizedForRoom -> {
@@ -610,8 +754,12 @@ fun LiveRoomScreen(
                                             .size(34.dp)
                                     )
                                 }
+                                val lockedHostAvatar = activeUsers.firstOrNull { it.userId == room.hostId }
+                                    ?.let { it.originalLivePhotoUrl.ifBlank { it.avatarUrl } }
+                                    ?.ifBlank { room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl } }
+                                    ?: room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl }
                                 UserAvatar(
-                                    avatarUrl = room.hostAvatarUrl,
+                                    avatarUrl = lockedHostAvatar,
                                     displayName = room.hostName,
                                     size = 60.dp,
                                     online = true
@@ -726,6 +874,7 @@ fun LiveRoomScreen(
                         onSyncHostMicMuted(nextMuted)
                     }
                     if (isPartyRoom) {
+                        val partyMySeat = seats.firstOrNull { it.guestId == currentUser.userId && it.seatStatus == "OCCUPIED" }
                         PartyRoomContent(
                             room = room,
                             seats = seats,
@@ -738,6 +887,7 @@ fun LiveRoomScreen(
                             isMuted = isMuted,
                             isVoiceParty = room.roomType == "PARTY_VOICE",
                             hasStreamPermissions = hasStreamPermissions,
+                            hasCameraPermission = hasCameraPermission,
                             useFrontCamera = useFrontCamera,
                             hostMicMuted = hostMicMuted,
                             localMicLevel = localMicLevel,
@@ -752,7 +902,22 @@ fun LiveRoomScreen(
                             onRequestStreamPermissions = {
                                 permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                             },
+                            onRequestCameraPermission = {
+                                if (isHost) {
+                                    pendingCameraAction = { onToggleHostCamera(!room.hostCameraEnabled) }
+                                    cameraOnlyPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                            },
                             onToggleHostMic = handleToggleHostMic,
+                            onToggleHostCamera = {
+                                val nextCam = !room.hostCameraEnabled
+                                if (nextCam && !hasCameraPermission) {
+                                    pendingCameraAction = { onToggleHostCamera(true) }
+                                    cameraOnlyPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                } else {
+                                    onToggleHostCamera(nextCam)
+                                }
+                            },
                             onSendMessage = onSendMessage,
                             onOpenGifts = {
                                 if (!isHost && !room.allowAudienceGifts) {
@@ -816,11 +981,23 @@ fun LiveRoomScreen(
                                 }
                                 context.startActivity(Intent.createChooser(shareIntent, "Share Party Room"))
                             },
+                            onOpenKickUser = { targetId, targetName ->
+                                kickTargetUser = targetId to targetName
+                            },
                             onJoinSeat = onJoinSeat,
                             onVacateSeat = onVacateSeat,
                             onInviteSeat = { showInviteSeatId = it },
                             onToggleSeatLock = onToggleSeatLock,
+                            onToggleAllSeatsLock = onToggleAllSeatsLock,
                             onToggleSeatMic = onToggleSeatMic,
+                            onToggleSeatCamera = { seatId, enabled ->
+                                if (enabled && !hasCameraPermission) {
+                                    pendingCameraAction = { onToggleSeatCamera(seatId, true) }
+                                    cameraOnlyPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                } else {
+                                    onToggleSeatCamera(seatId, enabled)
+                                }
+                            },
                             onOpenPk = { showPkSheet = true },
                             pkMatchesCount = pkHistory.size,
                             onOpenPkResults = { showPkResultsSheet = true },
@@ -829,12 +1006,15 @@ fun LiveRoomScreen(
                                     "${room.hostName} (${room.pkLeftScore}) vs ${room.pkOpponentName.ifBlank { "Challenger" }} (${room.pkRightScore})"
                                 )
                             },
-                            onRequestAudioCall = triggerAudioCallRequest,
+                            onRequestAudioCall = { seatId, seatIdx ->
+                                triggerAudioCallRequest(seatId, seatIdx)
+                            },
                             onAttendAudioCall = onAttendAudioCall,
+                            onRejectAudioCall = onRejectAudioCall,
                             onSetAudioCallOnAir = onSetAudioCallOnAir,
                             onToggleAudioCallMic = onToggleAudioCallMic,
                             onCutAudioCall = onCutAudioCall,
-                            onOpenCallManager = { showCallManagerSheet = true },
+                            onOpenCallManager = { if (isHost) showCallManagerSheet = true },
                             onOpenLockSettings = { showRoomLockDialog = true },
                             onOpenMoreOptions = { showMoreOptionsSheet = true },
                             onOpenHostProfile = {
@@ -848,6 +1028,9 @@ fun LiveRoomScreen(
                                         online = true
                                     )
                             },
+                            visitorBoxElapsedSeconds = visitorBoxElapsedSeconds,
+                            visitorBoxClaiming = claimingVisitorBox,
+                            onVisitorBoxClick = handleVisitorBoxClick,
                             onEndOrLeaveRoom = { if (isHost) onEndRoom() else onBack() },
                             cameraPreviewContent = { camModifier ->
                                 CameraPreviewSurface(
@@ -946,6 +1129,9 @@ fun LiveRoomScreen(
                                 }
                                 context.startActivity(Intent.createChooser(shareIntent, "Share Live Stream"))
                             },
+                            onOpenKickUser = { targetId, targetName ->
+                                kickTargetUser = targetId to targetName
+                            },
                             onJoinSeat = onJoinSeat,
                             onVacateSeat = onVacateSeat,
                             onInviteSeat = { showInviteSeatId = it },
@@ -959,13 +1145,16 @@ fun LiveRoomScreen(
                                     "${room.hostName} (${room.pkLeftScore}) vs ${room.pkOpponentName.ifBlank { "Challenger" }} (${room.pkRightScore})"
                                 )
                             },
-                            onRequestAudioCall = triggerAudioCallRequest,
+                            onRequestAudioCall = { seatId, seatIdx ->
+                                triggerAudioCallRequest(seatId, seatIdx)
+                            },
                             onAttendAudioCall = onAttendAudioCall,
+                            onRejectAudioCall = onRejectAudioCall,
                             onSetAudioCallOnAir = onSetAudioCallOnAir,
                             onToggleAudioCallMic = onToggleAudioCallMic,
                             onCutAudioCall = onCutAudioCall,
                             onToggleSpeaker = { audioEngine.setSpeakerphone(!speakerEnabled) },
-                            onOpenCallManager = { showCallManagerSheet = true },
+                            onOpenCallManager = { if (isHost) showCallManagerSheet = true },
                             onOpenLockSettings = { showRoomLockDialog = true },
                             onOpenMoreOptions = { showMoreOptionsSheet = true },
                             onOpenHostProfile = {
@@ -979,6 +1168,9 @@ fun LiveRoomScreen(
                                         online = true
                                     )
                             },
+                            visitorBoxElapsedSeconds = visitorBoxElapsedSeconds,
+                            visitorBoxClaiming = claimingVisitorBox,
+                            onVisitorBoxClick = handleVisitorBoxClick,
                             onEndOrLeaveRoom = { if (isHost) onEndRoom() else onBack() }
                         )
                     }
@@ -1007,79 +1199,63 @@ fun LiveRoomScreen(
                         }
                     }
 
-                    // Animated Lucky Play Award Overlay (compact bottom banner)
+                    // Unified Center Showcase for Gifts, Lucky Play Wins, and Bag Back-Gifts (Live & Audio Rooms, 5–7s)
+                    val hasActiveGiftShowcase = (activeGiftBurst != null || latestLuckyResult != null) && !isInPipMode
                     AnimatedVisibility(
-                        visible = latestLuckyResult != null && !isInPipMode,
-                        enter = scaleIn(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                        exit = scaleOut() + fadeOut(),
+                        visible = hasActiveGiftShowcase,
+                        enter = scaleIn(
+                            initialScale = 0.86f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                        ) + fadeIn(),
+                        exit = scaleOut(targetScale = 0.92f) + fadeOut(),
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(start = 10.dp, end = 10.dp, bottom = 54.dp)
+                            .align(Alignment.Center)
+                            .padding(horizontal = 20.dp)
                     ) {
-                        latestLuckyResult?.let { res ->
-                            LuckyWinCelebrationCard(
-                                result = res,
-                                onDismiss = onClearLuckyResult
-                            )
+                        val showcaseGiftMsg = activeGiftBurst
+                        val showcaseLuckyRes = latestLuckyResult?.takeIf { res ->
+                            showcaseGiftMsg == null ||
+                                (showcaseGiftMsg.senderId == currentUser.userId &&
+                                    showcaseGiftMsg.giftName.equals(res.giftName, ignoreCase = true))
                         }
-                    }
-
-                    // Animated Gift Burst Overlay (compact bottom banner, never full/center screen)
-                    AnimatedVisibility(
-                        visible = activeGiftBurst != null && !isInPipMode,
-                        enter = scaleIn(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                        exit = scaleOut() + fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(start = 10.dp, end = 10.dp, bottom = 54.dp)
-                    ) {
-                        activeGiftBurst?.let { giftMsg ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xEE22153D)),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.5.dp, StarGold, RoundedCornerShape(14.dp))
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                ) {
-                                    GiftBadge(iconKey = "crown", size = 32.dp)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        val qtyPrefix = if (giftMsg.giftCount > 1L) "${giftMsg.giftCount}x " else ""
-                                        Text(
-                                            text = "${giftMsg.senderName} sent $qtyPrefix${giftMsg.giftName}!",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = StarGold,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        val luckyLine = if (giftMsg.luckyReturnCoins > 0L) {
-                                            " • Lucky +${giftMsg.luckyReturnCoins} (${giftMsg.luckyMultiplierLabel})"
-                                        } else {
-                                            ""
-                                        }
-                                        val backGiftLine = if (giftMsg.backGiftName.isNotBlank()) {
-                                            " • +Back Gift: ${giftMsg.backGiftName}"
-                                        } else {
-                                            ""
-                                        }
-                                        Text(
-                                            text = "+${giftMsg.giftCoins} Coins Gift Shower$luckyLine$backGiftLine",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                        val resolvedGiftIconKey = remember(
+                            showcaseGiftMsg?.giftId,
+                            showcaseGiftMsg?.giftName,
+                            showcaseLuckyRes?.giftIconKey,
+                            gifts
+                        ) {
+                            showcaseLuckyRes?.giftIconKey?.ifBlank { null }
+                                ?: gifts.firstOrNull {
+                                    (showcaseGiftMsg?.giftId?.isNotBlank() == true && it.id == showcaseGiftMsg.giftId) ||
+                                        it.name.equals(showcaseGiftMsg?.giftName.orEmpty(), ignoreCase = true)
+                                }?.iconKey
+                                ?: BUILT_IN_GIFT_CATALOG_ITEMS.firstOrNull {
+                                    (showcaseGiftMsg?.giftId?.isNotBlank() == true && it.id == showcaseGiftMsg.giftId) ||
+                                        it.name.equals(showcaseGiftMsg?.giftName.orEmpty(), ignoreCase = true)
+                                }?.iconKey
+                                ?: "crown"
+                        }
+                        val showcaseSenderFrameId = remember(showcaseGiftMsg?.senderId, currentUser, activeUsers) {
+                            val senderId = showcaseGiftMsg?.senderId ?: currentUser.userId
+                            if (senderId == currentUser.userId) {
+                                currentUser.equippedFrameId
+                            } else {
+                                activeUsers.firstOrNull { it.userId == senderId }?.equippedFrameId ?: ""
                             }
                         }
+                        CenterGiftShowcaseOverlay(
+                            giftMsg = showcaseGiftMsg,
+                            luckyResult = showcaseLuckyRes,
+                            resolvedIconKey = resolvedGiftIconKey,
+                            currentUserDisplayName = currentUser.displayName,
+                            currentUserAvatarUrl = currentUser.originalLivePhotoUrl.ifBlank { currentUser.avatarUrl },
+                            defaultHostName = room.hostName,
+                            senderFrameId = showcaseSenderFrameId,
+                            onDismiss = {
+                                onClearGiftBurst()
+                                onClearLuckyResult()
+                            }
+                        )
                     }
                 }
             }
@@ -1184,8 +1360,8 @@ fun LiveRoomScreen(
         )
     }
 
-    // Host Multi-User Live Audio Call Manager Sheet
-    if (showCallManagerSheet && room != null) {
+    // Host Audio Call Manager Sheet (Host Only)
+    if (showCallManagerSheet && room != null && isHost) {
         LiveCallManagerSheet(
             audioCalls = audioCalls,
             isHost = isHost,
@@ -1201,14 +1377,21 @@ fun LiveRoomScreen(
             onAttendAll = onAttendAllAudioCalls,
             onSetCallOnAir = onSetAudioCallOnAir,
             onToggleCallerMic = onToggleAudioCallMic,
-            onCutCall = onCutAudioCall,
+            onCutCall = { targetId ->
+                val targetCall = audioCalls.firstOrNull { it.callerId == targetId }
+                if (targetCall?.callStatus == "RINGING") {
+                    onRejectAudioCall(targetId, targetCall.callerName)
+                } else {
+                    onCutAudioCall(targetId)
+                }
+            },
             onCutAllCalls = onCutAllAudioCalls,
             onDismiss = { showCallManagerSheet = false }
         )
     }
 
-    // Host & Moderator Controls Sheet (compact bottom sheet)
-    if (showControlsSheet && room != null) {
+    // Host Controls Sheet (Host Only)
+    if (showControlsSheet && room != null && isHost) {
         ModalBottomSheet(
             onDismissRequest = { showControlsSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1222,9 +1405,20 @@ fun LiveRoomScreen(
                     .heightIn(max = 360.dp)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Text("Host & Moderator Controls", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Host Room Controls", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
-                Text("Seat Locks", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Individual Seat Locks (1-by-1)", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "${seats.count { it.seatStatus == "LOCKED" }}/${seats.size} locked",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StarGold
+                    )
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(seats, key = { it.id }) { seat ->
                         val locked = seat.seatStatus == "LOCKED"
@@ -1244,11 +1438,16 @@ fun LiveRoomScreen(
                 }
 
                 Text("Active Users Moderation", style = MaterialTheme.typography.labelMedium)
+                val visibleActiveUsers = activeUsers.filter { u ->
+                    u.userId != room.hostId &&
+                        !room.blockedUserIds.contains(u.userId) &&
+                        room.activeKickUntilMillis(u.userId, currentNowMillis) == 0L
+                }
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier.heightIn(max = 140.dp)
                 ) {
-                    items(activeUsers.filter { it.userId != room.hostId }, key = { it.userId }) { user ->
+                    items(visibleActiveUsers, key = { it.userId }) { user ->
                         val muted = room.mutedUserIds.contains(user.userId)
                         val mod = room.moderatorIds.contains(user.userId)
                         Row(
@@ -1257,48 +1456,104 @@ fun LiveRoomScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                UserAvatar(user.avatarUrl, user.displayName, size = 28.dp, online = user.online)
+                                UserAvatar(user.originalLivePhotoUrl.ifBlank { user.avatarUrl }, user.displayName, size = 28.dp, online = user.online)
                                 Spacer(modifier = Modifier.width(7.dp))
                                 Column {
                                     Text(user.displayName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(user.starId, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 IconButton(
                                     onClick = { onToggleMuteUser(user.userId, !muted) },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(30.dp)
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.VolumeOff,
                                         contentDescription = "Mute",
                                         tint = if (muted) CoralPulse else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
                                 if (isHost) {
                                     IconButton(
                                         onClick = { onToggleModerator(user.userId, !mod) },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(30.dp)
                                     ) {
                                         Icon(
                                             Icons.Filled.Shield,
                                             contentDescription = "Moderator",
                                             tint = if (mod) StarGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(15.dp)
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = { onBlockUser(user.userId) },
-                                    modifier = Modifier.size(32.dp)
+                                OutlinedButton(
+                                    onClick = {
+                                        showControlsSheet = false
+                                        kickTargetUser = user.userId to user.displayName
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .testTag("kick_user_options_${user.userId}")
                                 ) {
                                     Icon(
                                         Icons.Filled.Block,
-                                        contentDescription = "Block",
+                                        contentDescription = "Out / Kick",
                                         tint = CoralPulse,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(13.dp)
                                     )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Out", style = MaterialTheme.typography.labelSmall, color = CoralPulse, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val removedEntries = remember(room.blockedUserIds, room.kickedUntilByUser, currentNowMillis, activeUsers) {
+                    val permIds = room.blockedUserIds.filter { it != room.hostId }.distinct()
+                    val timedIds = room.kickedUntilByUser
+                        .filter { (uid, until) -> uid != room.hostId && until > currentNowMillis && uid !in permIds }
+                        .keys
+                        .toList()
+                    (permIds.map { uid -> uid to 0L } + timedIds.map { uid -> uid to (room.kickedUntilByUser[uid] ?: 0L) })
+                }
+                if (removedEntries.isNotEmpty()) {
+                    Text("Removed / Blocked Users (${removedEntries.size})", style = MaterialTheme.typography.labelMedium, color = CoralPulse)
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.heightIn(max = 90.dp)
+                    ) {
+                        items(removedEntries, key = { it.first }) { (uid, untilMs) ->
+                            val targetUser = activeUsers.firstOrNull { it.userId == uid }
+                            val labelName = targetUser?.displayName?.ifBlank { uid.take(10) } ?: uid.take(10)
+                            val statusLabel = if (untilMs <= 0L) {
+                                "Permanent Block"
+                            } else {
+                                "Out (${formatDuration(((untilMs - currentNowMillis) / 1000L).coerceAtLeast(1L))} left)"
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(labelName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(statusLabel, style = MaterialTheme.typography.labelSmall, color = StarGold)
+                                }
+                                TextButton(
+                                    onClick = { onAllowUserBack(uid, labelName) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .testTag("allow_back_$uid")
+                                ) {
+                                    Text("Allow Back", style = MaterialTheme.typography.labelSmall, color = EmeraldLive, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1349,6 +1604,98 @@ fun LiveRoomScreen(
                             Text("End Live Stream", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (kickTargetUser != null && room != null && isHost) {
+        val (targetUid, targetName) = kickTargetUser!!
+        ModalBottomSheet(
+            onDismissRequest = { kickTargetUser = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF1A1130),
+            contentColor = Color.White,
+            dragHandle = null
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("kick_options_sheet")
+            ) {
+                Text(
+                    text = "Remove ${targetName.ifBlank { "User" }} from Room",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+                Text(
+                    text = "Choose how long this user stays out of your room:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFD0C9E8)
+                )
+                RoomKickOption.entries.forEach { option ->
+                    val optionTag = when (option) {
+                        RoomKickOption.KICK_NOW -> "kick_option_now"
+                        RoomKickOption.THIRTY_MINUTES -> "kick_option_30m"
+                        RoomKickOption.TWENTY_FOUR_HOURS -> "kick_option_24h"
+                        RoomKickOption.PERMANENT -> "kick_option_permanent"
+                    }
+                    Surface(
+                        color = if (option.isPermanent) Color(0xFF3A1324) else Color(0xFF251B42),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                if (option.isPermanent) CoralPulse else StarGold.copy(alpha = 0.35f),
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                kickTargetUser = null
+                                onKickOrBlockUser(targetUid, targetName, option)
+                            }
+                            .testTag(optionTag)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (option.isPermanent) CoralPulse else Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = option.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFC8C0E0)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.Block,
+                                contentDescription = option.label,
+                                tint = if (option.isPermanent) CoralPulse else StarGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { kickTargetUser = null },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                ) {
+                    Text("Cancel", color = Color.White)
                 }
             }
         }
@@ -1433,7 +1780,7 @@ fun LiveRoomScreen(
                                 }
                                 .padding(vertical = 5.dp)
                         ) {
-                            UserAvatar(user.avatarUrl, user.displayName, size = 28.dp, online = user.online)
+                            UserAvatar(user.originalLivePhotoUrl.ifBlank { user.avatarUrl }, user.displayName, size = 28.dp, online = user.online)
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(user.displayName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
@@ -1516,7 +1863,52 @@ fun LiveRoomScreen(
             onReport = { peer ->
                 onReportRoom(peer.userId, "User profile report", "Reported from live room")
             },
+            onKickFromRoom = if (room != null && isHost && target.userId != room.hostId && target.userId != currentUser.userId) {
+                { peer -> kickTargetUser = peer.userId to peer.displayName }
+            } else {
+                null
+            },
             onDismiss = { inspectedProfile = null }
+        )
+    }
+
+    if (latestVisitorBoxCoins != null) {
+        val awarded = latestVisitorBoxCoins
+        AlertDialog(
+            onDismissRequest = onClearVisitorBoxCelebration,
+            containerColor = Color(0xFF1F1538),
+            titleContentColor = StarGold,
+            textContentColor = Color.White,
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.CardGiftcard,
+                    contentDescription = "40 Coin Box Opened",
+                    tint = StarGold,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "40-Coin Box Opened!",
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+            },
+            text = {
+                Text(
+                    text = "+$awarded Coins have been credited to your Wallet for staying 5 minutes in ${room?.hostName ?: "Host"}'s room!",
+                    textAlign = TextAlign.Center
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onClearVisitorBoxCelebration,
+                    colors = ButtonDefaults.buttonColors(containerColor = StarGold),
+                    modifier = Modifier.testTag("visitor_box_celebration_ok")
+                ) {
+                    Text("Claimed +$awarded Coins", color = Color(0xFF211200), fontWeight = FontWeight.Bold)
+                }
+            }
         )
     }
 }

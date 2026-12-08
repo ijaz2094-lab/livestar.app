@@ -5,6 +5,85 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+import java.security.MessageDigest
+
+fun stepXpForLevel(level: Long): Long {
+    val lv = level.coerceIn(1L, 500L)
+    return when {
+        lv == 1L -> 2_500L
+        lv == 2L -> 3_500L
+        lv == 3L -> 5_000L
+        lv == 4L -> 7_000L
+        lv == 5L -> 12_000L
+        lv == 6L -> 18_000L
+        lv == 7L -> 26_000L
+        lv == 8L -> 36_000L
+        lv == 9L -> 50_000L
+        lv in 10L..14L -> 75_000L + ((lv - 10L) * 35_000L)
+        else -> {
+            val band = lv / 5L
+            val pos = lv % 5L
+            val b = band - 3L
+            val bandStart = 280_000L + (b * 250_000L) + (b * b * 120_000L)
+            val perLevelStep = 65_000L + (b * 45_000L)
+            bandStart + (pos * perLevelStep)
+        }
+    }
+}
+
+fun cumulativeXpForLevel(level: Long): Long {
+    val target = level.coerceIn(1L, 500L)
+    if (target <= 1L) return 0L
+    var total = 0L
+    var lv = 1L
+    while (lv < target) {
+        total += stepXpForLevel(lv)
+        lv++
+    }
+    return total
+}
+
+fun levelFromXp(xp: Long): Long {
+    val safeXp = xp.coerceAtLeast(0L)
+    var total = 0L
+    var lv = 1L
+    while (lv < 500L) {
+        val nextStep = stepXpForLevel(lv)
+        if (safeXp < total + nextStep) break
+        total += nextStep
+        lv++
+    }
+    return lv
+}
+
+fun stepPointsForLevel(level: Long): Long = stepXpForLevel(level) * 10L
+
+fun cumulativePointsForLevel(level: Long): Long = cumulativeXpForLevel(level) * 10L
+
+fun levelFromPoints(points: Long): Long = levelFromXp(points.coerceAtLeast(0L) / 10L)
+
+fun levelTierLabel(level: Long): String = when {
+    level <= 5L -> "Normal Tier (Lv.1-5)"
+    level <= 10L -> "Difficult Tier (Lv.6-10)"
+    level <= 15L -> "Hard Tier (Lv.11-15)"
+    level <= 20L -> "Master Tier (Lv.16-20)"
+    else -> "Legend Tier (Lv.21+)"
+}
+
+fun generateGoldNumberForUid(uid: String): String {
+    val clean = uid.trim()
+    if (clean.isBlank()) return "0000000"
+    val bytes = MessageDigest.getInstance("SHA-256").digest(clean.toByteArray(Charsets.UTF_8))
+    val raw = ((bytes[0].toLong() and 0x7FL) shl 24) or
+        ((bytes[1].toLong() and 0xFFL) shl 16) or
+        ((bytes[2].toLong() and 0xFFL) shl 8) or
+        (bytes[3].toLong() and 0xFFL)
+    val sevenDigits = 1_000_000L + (raw % 9_000_000L)
+    return sevenDigits.toString()
+}
+
+fun generateGoldCodeIdForUid(uid: String): String =
+    if (uid.trim().isBlank()) "" else "GOLD-${generateGoldNumberForUid(uid)}"
 
 @Keep
 @IgnoreExtraProperties
@@ -12,6 +91,7 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val starId: String = "",
+    val goldCodeId: String = "",
     val displayName: String = "",
     val username: String = "",
     val gender: String = "",
@@ -67,18 +147,36 @@ data class UserProfile(
     val pkWinsCount: Long = 0L,
     val pkLossesCount: Long = 0L,
     val pkTotalPoints: Long = 0L,
+    val wealthPoints: Long = 0L,
+    val livePoints: Long = 0L,
     val nameChangeCount: Long = 0L,
+    val lastVisitorBoxClaimAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     companion object {
         const val NAME_CHANGE_FEE_COINS = 10_000L
+        const val VISITOR_BOX_REWARD_COINS = 40L
+        const val VISITOR_BOX_WAIT_SECONDS = 300L
     }
 
     fun nextNameChangeFeeCoins(): Long =
         if (nameChangeCount <= 0L) 0L else NAME_CHANGE_FEE_COINS
 
     fun hasFreeNameChangeLeft(): Boolean = nameChangeCount <= 0L
+
+    fun resolvedGoldCodeId(): String =
+        goldCodeId.trim().ifBlank {
+            when {
+                starId.startsWith("GOLD-", ignoreCase = true) -> starId.trim().uppercase()
+                userId.isNotBlank() -> generateGoldCodeIdForUid(userId)
+                else -> starId.trim()
+            }
+        }
+
+    fun goldNumericCode(): String =
+        resolvedGoldCodeId().filter { it.isDigit() }.ifBlank { resolvedGoldCodeId() }
+
     fun totalBagGiftsCount(): Long =
         bagGiftCounts.values.sumOf { it.coerceAtLeast(0L) }
     fun effectiveDailyLiveMinutes(todayKey: String): Long =
@@ -108,28 +206,76 @@ data class UserProfile(
     fun isPkRewardClaimedToday(todayKey: String): Boolean =
         lastPkRewardClaimDate == todayKey
 
-    fun totalXp(): Long =
-        xpPoints.coerceAtLeast(0L) + (totalGiftsSent * 4L)
+    fun wealthXp(): Long = wealthPoints.coerceAtLeast(0L)
 
-    fun effectiveLevel(): Long {
-        val xpFromGifts = (totalGiftsSent + totalGiftsReceived) / 5L
-        val xpFromDiamonds = diamonds / 2_500L
-        val xpFromPoints = xpPoints / 1_000L
-        val computed = 1L + maxOf(xpFromGifts + xpFromDiamonds, xpFromPoints)
-        return maxOf(userLevel, computed).coerceAtLeast(1L)
+    fun wealthLevel(): Long = levelFromPoints(wealthXp()).coerceIn(1L, 500L)
+
+    fun wealthStepForCurrentLevel(): Long = stepPointsForLevel(wealthLevel())
+
+    fun wealthIntoCurrentLevel(): Long {
+        val lv = wealthLevel()
+        return (wealthXp() - cumulativePointsForLevel(lv)).coerceIn(0L, stepPointsForLevel(lv))
     }
 
-    fun xpIntoCurrentLevel(): Long = totalXp() % 1_000L
+    fun wealthNeededForNextLevel(): Long =
+        (wealthStepForCurrentLevel() - wealthIntoCurrentLevel()).coerceAtLeast(1L)
+
+    fun wealthProgressFraction(): Float {
+        val step = wealthStepForCurrentLevel().coerceAtLeast(1L)
+        return (wealthIntoCurrentLevel().toFloat() / step.toFloat()).coerceIn(0f, 1f)
+    }
+
+    fun liveXp(): Long = maxOf(livePoints.coerceAtLeast(0L), diamonds.coerceAtLeast(0L))
+
+    fun liveLevel(): Long = levelFromPoints(liveXp()).coerceIn(1L, 500L)
+
+    fun liveStepForCurrentLevel(): Long = stepPointsForLevel(liveLevel())
+
+    fun liveIntoCurrentLevel(): Long {
+        val lv = liveLevel()
+        return (liveXp() - cumulativePointsForLevel(lv)).coerceIn(0L, stepPointsForLevel(lv))
+    }
+
+    fun liveNeededForNextLevel(): Long =
+        (liveStepForCurrentLevel() - liveIntoCurrentLevel()).coerceAtLeast(1L)
+
+    fun liveProgressFraction(): Float {
+        val step = liveStepForCurrentLevel().coerceAtLeast(1L)
+        return (liveIntoCurrentLevel().toFloat() / step.toFloat()).coerceIn(0f, 1f)
+    }
+
+    fun totalXp(): Long =
+        xpPoints.coerceAtLeast(0L) + (liveXp() / 10L)
+
+    fun effectiveLevel(): Long =
+        maxOf(
+            userLevel.coerceIn(1L, 500L),
+            levelFromXp(totalXp()),
+            wealthLevel(),
+            liveLevel()
+        ).coerceIn(1L, 500L)
+
+    fun xpStepForCurrentLevel(): Long = stepXpForLevel(effectiveLevel())
+
+    fun xpIntoCurrentLevel(): Long {
+        val lv = effectiveLevel()
+        return (totalXp() - cumulativeXpForLevel(lv)).coerceIn(0L, stepXpForLevel(lv))
+    }
 
     fun xpNeededForNextLevel(): Long =
-        (1_000L - xpIntoCurrentLevel()).coerceAtLeast(1L)
+        (xpStepForCurrentLevel() - xpIntoCurrentLevel()).coerceAtLeast(1L)
+
+    fun levelProgressFraction(): Float {
+        val step = xpStepForCurrentLevel().coerceAtLeast(1L)
+        return (xpIntoCurrentLevel().toFloat() / step.toFloat()).coerceIn(0f, 1f)
+    }
 
     fun evaluateLiveEligibility(): LiveEligibilityStatus {
         val level = effectiveLevel()
         val isFemale = gender.equals("FEMALE", ignoreCase = true)
         val isMale = gender.equals("MALE", ignoreCase = true)
         val isGenderSelected = isFemale || isMale
-        val requiredLevel = if (isFemale) 1L else 5L
+        val requiredLevel = if (isFemale) 0L else 5L
         val levelUnlocked = if (isFemale) true else (isMale && level >= 5L)
         val hasProfileDetails = isGenderSelected && username.trim().length >= 3 && displayName.trim().length >= 2
         val hasOriginalPhoto = originalLivePhotoUrl.isNotBlank()
@@ -152,13 +298,14 @@ data class UserProfile(
 
     fun evaluatePartyRoomEligibility(seatCount: Int): PartyRoomEligibilityStatus {
         val level = effectiveLevel()
-        val required = requiredLevelForAudioRoomSeats(seatCount)
+        val isFemale = gender.equals("FEMALE", ignoreCase = true)
         val isAdmin = role.equals("ADMIN", ignoreCase = true)
-        val unlocked = isAdmin || level >= required
+        val required = if (isFemale) 0L else requiredLevelForAudioRoomSeats(seatCount)
+        val unlocked = isFemale || isAdmin || level >= required
         val reason = if (unlocked) {
             ""
         } else {
-            "Level $required is required for a $seatCount-seat Audio/Party Room (Current: Lv. $level / $required)."
+            "Level $required is required for men to open a $seatCount-seat Audio Room (Current: Lv. $level / $required). Women enter & host without level limits."
         }
         return PartyRoomEligibilityStatus(
             seatCount = seatCount,
@@ -321,6 +468,7 @@ data class LiveRoom(
     val mutedUserIds: List<String> = emptyList(),
     val blockedUserIds: List<String> = emptyList(),
     val moderatorIds: List<String> = emptyList(),
+    val kickedUntilByUser: Map<String, Long> = emptyMap(),
     val hostPkWins: Long = 0L,
     val hostPkLosses: Long = 0L,
     val pkMatchesPlayed: Long = 0L,
@@ -340,10 +488,13 @@ data class LiveRoom(
     val pkUserReactions: Map<String, String> = emptyMap(),
     val pkEndsAtMillis: Long = 0L,
     val hostMicMuted: Boolean = false,
+    val hostCameraEnabled: Boolean = false,
     val roomLocked: Boolean = false,
     val roomPassword: String = "",
     val privateTwoUserOnly: Boolean = false,
     val unlockedUserIds: List<String> = emptyList(),
+    val requireHostSeatApproval: Boolean = false,
+    val approvedSeatUserIds: List<String> = emptyList(),
     val allowAudienceGifts: Boolean = true,
     val invisibleSpectators: Boolean = false,
     val momiSpeaksInPublicChat: Boolean = true,
@@ -358,6 +509,9 @@ data class LiveRoom(
     @ServerTimestamp val endedAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun activeKickUntilMillis(userId: String, nowMillis: Long = System.currentTimeMillis()): Long =
+        (kickedUntilByUser[userId] ?: 0L).takeIf { it > nowMillis } ?: 0L
+
     fun toMoreOptions(): RoomMoreOptions = RoomMoreOptions(
         allowAudienceGifts = allowAudienceGifts,
         invisibleSpectators = invisibleSpectators,
@@ -369,6 +523,38 @@ data class LiveRoom(
         speechFilterMode = speechFilterMode,
         noiseSuppression = noiseSuppression,
         autoGreetingSpeech = autoGreetingSpeech
+    )
+}
+
+enum class RoomKickOption(
+    val label: String,
+    val subtitle: String,
+    val durationMillis: Long,
+    val isPermanent: Boolean = false
+) {
+    KICK_NOW(
+        label = "Kick Out Now",
+        subtitle = "Remove user from room immediately",
+        durationMillis = 15_000L,
+        isPermanent = false
+    ),
+    THIRTY_MINUTES(
+        label = "Out for 30 Minutes",
+        subtitle = "User cannot re-enter for 30 minutes",
+        durationMillis = 30L * 60_000L,
+        isPermanent = false
+    ),
+    TWENTY_FOUR_HOURS(
+        label = "Out for 24 Hours",
+        subtitle = "User cannot re-enter for 24 hours",
+        durationMillis = 24L * 60L * 60_000L,
+        isPermanent = false
+    ),
+    PERMANENT(
+        label = "Permanent Block",
+        subtitle = "Permanently blocked until you Allow Back",
+        durationMillis = 0L,
+        isPermanent = true
     )
 }
 
@@ -432,6 +618,7 @@ data class GuestSeat(
     val guestAvatarUrl: String = "",
     val seatStatus: String = "OPEN",
     val micMuted: Boolean = false,
+    val cameraEnabled: Boolean = false,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -447,6 +634,8 @@ data class LiveAudioCall(
     val callStatus: String = "RINGING",
     val micMuted: Boolean = false,
     val hostEnabled: Boolean = false,
+    val requestedSeatId: String = "",
+    val requestedSeatIndex: Long = -1L,
     @ServerTimestamp val requestedAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -750,6 +939,7 @@ data class PlatformSettings(
     val liveHourlyRewardCoins: Long = 2_000L,
     val partyHourlyRewardCoins: Long = 1_000L,
     val pkMissionRewardCoins: Long = 500L,
+    val liveAutoRewardMinutes: Long = 60L,
     val rewardRequiredMinutes: Long = 60L,
     val rewardsEnabled: Boolean = true,
     val rewardBannerTitle: String = "لائیو ٹاسک لیول کی تفصیلات",
@@ -778,7 +968,28 @@ data class PlatformSettings(
     val websiteShareUrl: String = DEFAULT_WEBSITE_SHARE_URL,
     val apkDownloadUrl: String = DEFAULT_APK_DOWNLOAD_URL,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun resolvedLiveAutoRewardMinutes(): Long =
+        liveAutoRewardMinutes.let { if (it <= 0L || it == 7L) 60L else it }
+
+    fun resolvedWebsiteShareUrl(): String {
+        val raw = websiteShareUrl.trim()
+        return if (raw.isBlank() || raw.contains("ais-pre-", ignoreCase = true)) {
+            DEFAULT_WEBSITE_SHARE_URL
+        } else {
+            raw
+        }
+    }
+
+    fun resolvedApkDownloadUrl(): String {
+        val raw = apkDownloadUrl.trim()
+        return if (raw.isBlank() || raw.contains("ais-pre-", ignoreCase = true)) {
+            DEFAULT_APK_DOWNLOAD_URL
+        } else {
+            raw
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -1154,8 +1365,8 @@ val BUILT_IN_SHOP_ITEMS: List<ShopItem> = listOf(
 fun findShopItemById(itemId: String): ShopItem? =
     BUILT_IN_SHOP_ITEMS.firstOrNull { it.id == itemId }
 
-const val DEFAULT_WEBSITE_SHARE_URL = "https://ais-pre-zzpyn6xonxrxpyg76gxhlp-779261000508.asia-east1.run.app"
-const val DEFAULT_APK_DOWNLOAD_URL = "https://ais-pre-zzpyn6xonxrxpyg76gxhlp-779261000508.asia-east1.run.app/LiveStar.apk"
+const val DEFAULT_WEBSITE_SHARE_URL = "https://livestar.site.je"
+const val DEFAULT_APK_DOWNLOAD_URL = "https://livestar.site.je/LiveStar.apk"
 
 data class SocialShareNetwork(
     val id: String,

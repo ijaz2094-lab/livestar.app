@@ -12,10 +12,13 @@ import com.example.data.model.LuckyPlayRecord
 import com.example.data.model.LuckyPlayResult
 import com.example.data.model.PkBattleRecord
 import com.example.data.model.PlatformSettings
+import com.example.data.model.RoomKickOption
 import com.example.data.model.RoomMoreOptions
 import com.example.data.model.UserProfile
 import com.example.data.model.VirtualGift
 import com.example.data.model.defaultCrownSeatsForTotal
+import com.example.data.model.levelFromPoints
+import com.example.data.model.levelFromXp
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -100,7 +103,8 @@ class LiveRoomRepository(
         roomLocked: Boolean = false,
         roomPassword: String = "",
         privateTwoUserOnly: Boolean = false,
-        roomConfig: RoomMoreOptions = RoomMoreOptions()
+        roomConfig: RoomMoreOptions = RoomMoreOptions(),
+        customCoverPhotoUrl: String = ""
     ): Result<String> {
         var path = "live_rooms"
         return try {
@@ -152,13 +156,17 @@ class LiveRoomRepository(
             val roomRef = db.collection("live_rooms").document()
             path = roomRef.path
 
-            val effectiveCoverPhoto = host.originalLivePhotoUrl.ifBlank { host.avatarUrl }.take(500)
+            val effectiveAvatar = host.originalLivePhotoUrl.ifBlank { host.avatarUrl }.take(74_000)
+            val effectiveCoverPhoto = customCoverPhotoUrl.trim()
+                .ifBlank { host.originalLivePhotoUrl }
+                .ifBlank { host.avatarUrl }
+                .take(74_000)
             val cleanIntro = roomConfig.streamIntroduction.trim().take(240)
             val roomPayload = mapOf(
                 "hostId" to uid,
                 "hostName" to host.displayName.ifBlank { "Star Host" }.take(60),
-                "hostStarId" to host.starId.ifBlank { "LS-HOST" }.take(32),
-                "hostAvatarUrl" to host.avatarUrl.take(500),
+                "hostStarId" to host.resolvedGoldCodeId().ifBlank { host.starId.ifBlank { "GOLD-HOST" } }.take(32),
+                "hostAvatarUrl" to effectiveAvatar,
                 "hostCoverPhotoUrl" to effectiveCoverPhoto,
                 "title" to cleanTitle,
                 "category" to category.take(30),
@@ -175,10 +183,14 @@ class LiveRoomRepository(
                 "hostPkWins" to host.pkWinsCount,
                 "hostPkLosses" to host.pkLossesCount,
                 "pkMatchesPlayed" to (host.pkWinsCount + host.pkLossesCount),
+                "hostMicMuted" to false,
+                "hostCameraEnabled" to (validRoomType != "PARTY_VOICE"),
                 "roomLocked" to roomLocked,
                 "roomPassword" to if (roomLocked) cleanPassword else "",
                 "privateTwoUserOnly" to (roomLocked && privateTwoUserOnly),
                 "unlockedUserIds" to emptyList<String>(),
+                "requireHostSeatApproval" to true,
+                "approvedSeatUserIds" to emptyList<String>(),
                 "allowAudienceGifts" to roomConfig.allowAudienceGifts,
                 "invisibleSpectators" to roomConfig.invisibleSpectators,
                 "momiSpeaksInPublicChat" to roomConfig.momiSpeaksInPublicChat,
@@ -211,6 +223,7 @@ class LiveRoomRepository(
                             "guestAvatarUrl" to "",
                             "seatStatus" to "OPEN",
                             "micMuted" to false,
+                            "cameraEnabled" to false,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -355,16 +368,112 @@ class LiveRoomRepository(
         val path = "live_rooms/$roomId/seats/$seatId"
         return try {
             val uid = requireUserId()
-            db.document(path).update(
-                mapOf(
-                    "guestId" to uid,
-                    "guestName" to user.displayName.ifBlank { "Guest" }.take(60),
-                    "guestAvatarUrl" to user.avatarUrl.take(500),
-                    "seatStatus" to "OCCUPIED",
-                    "micMuted" to false,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val roomRef = db.collection("live_rooms").document(roomId)
+            val targetSeatRef = roomRef.collection("seats").document(seatId)
+            val existingSeatsQuery = roomRef.collection("seats")
+                .whereEqualTo("guestId", uid)
+                .get()
+                .await()
+            val existingSeatRefs = existingSeatsQuery.documents
+                .map { it.reference }
+                .filter { it.id != seatId }
+
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                if (!roomSnap.exists() || roomSnap.getString("status") != "LIVE") {
+                    throw IllegalStateException("This room is no longer live")
+                }
+                val hostId = roomSnap.getString("hostId").orEmpty()
+                val blockedIds = (roomSnap.get("blockedUserIds") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    .orEmpty()
+                if (uid in blockedIds) {
+                    throw IllegalStateException("You are blocked from this room")
+                }
+                val nowMs = System.currentTimeMillis()
+                val kickedUntil = ((roomSnap.get("kickedUntilByUser") as? Map<*, *>)
+                    ?.get(uid) as? Number)?.toLong() ?: 0L
+                if (kickedUntil > nowMs) {
+                    throw IllegalStateException("You were temporarily removed from this room")
+                }
+
+                val targetSnap = tx.get(targetSeatRef)
+                if (!targetSnap.exists()) {
+                    throw IllegalStateException("Seat not found")
+                }
+                val targetStatus = targetSnap.getString("seatStatus").orEmpty()
+                val targetGuestId = targetSnap.getString("guestId").orEmpty()
+                if (targetStatus == "OCCUPIED" && targetGuestId == uid) {
+                    return@runTransaction null
+                }
+                if (targetStatus == "LOCKED") {
+                    throw IllegalStateException("This seat is locked")
+                }
+                if (targetStatus == "OCCUPIED" && targetGuestId.isNotBlank()) {
+                    throw IllegalStateException("This seat is already occupied")
+                }
+                if (targetStatus == "INVITED" && targetGuestId.isNotBlank() && targetGuestId != uid) {
+                    throw IllegalStateException("This seat is reserved for another invited guest")
+                }
+
+                val prevSnaps = existingSeatRefs.map { tx.get(it) }
+                val occupiedPrev = prevSnaps.firstOrNull {
+                    it.getString("guestId") == uid && it.getString("seatStatus") == "OCCUPIED"
+                }
+
+                val strictHost = roomSnap.getBoolean("requireHostSeatApproval") ?: false
+                val approvedIds = (roomSnap.get("approvedSeatUserIds") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    .orEmpty()
+                val isSelfInvited = targetStatus == "INVITED" && targetGuestId == uid
+                if (strictHost && uid != hostId && uid !in approvedIds && occupiedPrev == null && !isSelfInvited) {
+                    throw IllegalStateException("Place a Call/Request first — only the Host can approve your seat!")
+                }
+
+                val targetExistingMicMuted = targetSnap.getBoolean("micMuted") ?: false
+                val targetExistingCamEnabled = targetSnap.getBoolean("cameraEnabled") ?: false
+                val preserveMicMuted = if (strictHost && uid != hostId) {
+                    targetExistingMicMuted
+                } else {
+                    occupiedPrev?.getBoolean("micMuted") ?: false
+                }
+                val preserveCamEnabled = if (strictHost && uid != hostId) {
+                    targetExistingCamEnabled
+                } else {
+                    occupiedPrev?.getBoolean("cameraEnabled") ?: false
+                }
+
+                prevSnaps.forEach { prevSnap ->
+                    if (prevSnap.exists() && prevSnap.getString("guestId") == uid) {
+                        tx.update(
+                            prevSnap.reference,
+                            mapOf(
+                                "guestId" to "",
+                                "guestName" to "",
+                                "guestAvatarUrl" to "",
+                                "seatStatus" to "OPEN",
+                                "micMuted" to false,
+                                "cameraEnabled" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+
+                tx.update(
+                    targetSeatRef,
+                    mapOf(
+                        "guestId" to uid,
+                        "guestName" to user.displayName.ifBlank { "Guest" }.take(60),
+                        "guestAvatarUrl" to user.originalLivePhotoUrl.ifBlank { user.avatarUrl }.take(74_000),
+                        "seatStatus" to "OCCUPIED",
+                        "micMuted" to preserveMicMuted,
+                        "cameraEnabled" to preserveCamEnabled,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -377,16 +486,29 @@ class LiveRoomRepository(
     suspend fun inviteGuestToSeat(roomId: String, seatId: String, guest: UserProfile): Result<Unit> {
         val path = "live_rooms/$roomId/seats/$seatId"
         return try {
-            requireUserId()
+            val callerUid = requireUserId()
+            val roomRef = db.collection("live_rooms").document(roomId)
+            val roomSnap = roomRef.get().await()
+            require(roomSnap.getString("hostId") == callerUid) {
+                "Only the Host can invite guests to seats"
+            }
             db.runBatch { batch ->
                 batch.update(
                     db.document(path),
                     mapOf(
                         "guestId" to guest.userId,
                         "guestName" to guest.displayName.ifBlank { "Guest" }.take(60),
-                        "guestAvatarUrl" to guest.avatarUrl.take(500),
+                        "guestAvatarUrl" to guest.originalLivePhotoUrl.ifBlank { guest.avatarUrl }.take(74_000),
                         "seatStatus" to "INVITED",
                         "micMuted" to false,
+                        "cameraEnabled" to false,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    roomRef,
+                    mapOf(
+                        "approvedSeatUserIds" to FieldValue.arrayUnion(guest.userId),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -414,17 +536,54 @@ class LiveRoomRepository(
     suspend fun vacateSeat(roomId: String, seatId: String): Result<Unit> {
         val path = "live_rooms/$roomId/seats/$seatId"
         return try {
-            requireUserId()
-            db.document(path).update(
-                mapOf(
-                    "guestId" to "",
-                    "guestName" to "",
-                    "guestAvatarUrl" to "",
-                    "seatStatus" to "OPEN",
-                    "micMuted" to false,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val uid = requireUserId()
+            val roomRef = db.collection("live_rooms").document(roomId)
+            val seatRef = roomRef.collection("seats").document(seatId)
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                val seatSnap = tx.get(seatRef)
+                if (!seatSnap.exists()) return@runTransaction null
+                val hostId = roomSnap.getString("hostId").orEmpty()
+                val occupantUid = seatSnap.getString("guestId").orEmpty()
+                if (uid != hostId && occupantUid != uid) {
+                    throw IllegalStateException("Only the Host can remove another guest from a seat")
+                }
+                val callRef = if (occupantUid.isNotBlank()) roomRef.collection("audio_calls").document(occupantUid) else null
+                val callSnap = callRef?.let { tx.get(it) }
+
+                tx.update(
+                    seatRef,
+                    mapOf(
+                        "guestId" to "",
+                        "guestName" to "",
+                        "guestAvatarUrl" to "",
+                        "seatStatus" to "OPEN",
+                        "micMuted" to false,
+                        "cameraEnabled" to false,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+                if (occupantUid.isNotBlank()) {
+                    tx.update(
+                        roomRef,
+                        mapOf(
+                            "approvedSeatUserIds" to FieldValue.arrayRemove(occupantUid),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                if (uid == hostId && callSnap != null && callSnap.exists() && callSnap.getString("callStatus") !in listOf("ENDED", "REJECTED")) {
+                    tx.update(
+                        callRef,
+                        mapOf(
+                            "callStatus" to "ENDED",
+                            "hostEnabled" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -437,7 +596,11 @@ class LiveRoomRepository(
     suspend fun toggleSeatLock(roomId: String, seatId: String, lock: Boolean): Result<Unit> {
         val path = "live_rooms/$roomId/seats/$seatId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            val roomSnap = db.collection("live_rooms").document(roomId).get().await()
+            require(roomSnap.getString("hostId") == uid) {
+                "Only the Host can lock or unlock seats"
+            }
             db.document(path).update(
                 mapOf(
                     "guestId" to "",
@@ -445,6 +608,7 @@ class LiveRoomRepository(
                     "guestAvatarUrl" to "",
                     "seatStatus" to if (lock) "LOCKED" else "OPEN",
                     "micMuted" to false,
+                    "cameraEnabled" to false,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -457,13 +621,80 @@ class LiveRoomRepository(
         }
     }
 
+    suspend fun toggleAllSeatsLock(roomId: String, seats: List<GuestSeat>, lock: Boolean): Result<Int> {
+        val path = "live_rooms/$roomId/seats"
+        return try {
+            val uid = requireUserId()
+            val roomSnap = db.collection("live_rooms").document(roomId).get().await()
+            require(roomSnap.getString("hostId") == uid) {
+                "Only the Host can lock or unlock seats"
+            }
+            val targetSeats = if (lock) {
+                seats.filter { it.seatStatus == "OPEN" || it.seatStatus == "INVITED" }
+            } else {
+                seats.filter { it.seatStatus == "LOCKED" }
+            }
+            if (targetSeats.isEmpty()) return Result.success(0)
+            val targetStatus = if (lock) "LOCKED" else "OPEN"
+            db.runBatch { batch ->
+                targetSeats.forEach { seat ->
+                    batch.update(
+                        db.collection("live_rooms").document(roomId).collection("seats").document(seat.id),
+                        mapOf(
+                            "guestId" to "",
+                            "guestName" to "",
+                            "guestAvatarUrl" to "",
+                            "seatStatus" to targetStatus,
+                            "micMuted" to false,
+                            "cameraEnabled" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }.await()
+            Result.success(targetSeats.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun toggleSeatMic(roomId: String, seatId: String, mute: Boolean): Result<Unit> {
         val path = "live_rooms/$roomId/seats/$seatId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            val roomSnap = db.collection("live_rooms").document(roomId).get().await()
+            require(roomSnap.getString("hostId") == uid) {
+                "Only the Host can control seat microphones"
+            }
             db.document(path).update(
                 mapOf(
                     "micMuted" to mute,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleSeatCamera(roomId: String, seatId: String, enabled: Boolean): Result<Unit> {
+        val path = "live_rooms/$roomId/seats/$seatId"
+        return try {
+            val uid = requireUserId()
+            val roomSnap = db.collection("live_rooms").document(roomId).get().await()
+            require(roomSnap.getString("hostId") == uid) {
+                "Only the Host can turn guest video cameras ON or OFF"
+            }
+            db.document(path).update(
+                mapOf(
+                    "cameraEnabled" to enabled,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -495,27 +726,91 @@ class LiveRoomRepository(
         }
     }
 
-    suspend fun requestAudioCall(roomId: String, caller: UserProfile): Result<Unit> {
+    suspend fun updateHostCameraEnabled(roomId: String, enabled: Boolean): Result<Unit> {
+        val path = "live_rooms/$roomId"
+        return try {
+            requireUserId()
+            db.collection("live_rooms").document(roomId).update(
+                mapOf(
+                    "hostCameraEnabled" to enabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun requestAudioCall(
+        roomId: String,
+        caller: UserProfile,
+        requestedSeatId: String = "",
+        requestedSeatIndex: Long = -1L
+    ): Result<Unit> {
         val uid = caller.userId.ifBlank { auth.currentUser?.uid.orEmpty() }
         val path = "live_rooms/$roomId/audio_calls/$uid"
         return try {
             val authUid = requireUserId()
-            val callRef = db.collection("live_rooms").document(roomId)
-                .collection("audio_calls").document(authUid)
-            callRef.set(
-                mapOf(
-                    "roomId" to roomId,
-                    "callerId" to authUid,
-                    "callerName" to caller.displayName.ifBlank { "Live Caller" }.take(60),
-                    "callerStarId" to caller.starId.take(32),
-                    "callerAvatarUrl" to caller.avatarUrl.take(500),
-                    "callStatus" to "RINGING",
-                    "micMuted" to false,
-                    "hostEnabled" to false,
-                    "requestedAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val roomRef = db.collection("live_rooms").document(roomId)
+            val callRef = roomRef.collection("audio_calls").document(authUid)
+            val cleanSeatId = requestedSeatId.trim().take(64)
+            val cleanSeatIndex = requestedSeatIndex.coerceIn(-1L, 99L)
+            val photoUrl = caller.originalLivePhotoUrl.ifBlank { caller.avatarUrl }.take(74_000)
+
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                if (!roomSnap.exists() || roomSnap.getString("status") != "LIVE") {
+                    throw IllegalStateException("This room is no longer live")
+                }
+                val blockedIds = (roomSnap.get("blockedUserIds") as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    .orEmpty()
+                if (authUid in blockedIds) {
+                    throw IllegalStateException("You are blocked from this room")
+                }
+                val nowMs = System.currentTimeMillis()
+                val kickedUntil = ((roomSnap.get("kickedUntilByUser") as? Map<*, *>)
+                    ?.get(authUid) as? Number)?.toLong() ?: 0L
+                if (kickedUntil > nowMs) {
+                    throw IllegalStateException("You were removed from this room")
+                }
+
+                val existingCall = tx.get(callRef)
+                val currentStatus = existingCall.getString("callStatus").orEmpty()
+                if (existingCall.exists() && currentStatus == "RINGING") {
+                    tx.update(
+                        callRef,
+                        mapOf(
+                            "requestedSeatId" to cleanSeatId,
+                            "requestedSeatIndex" to cleanSeatIndex,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                } else {
+                    tx.set(
+                        callRef,
+                        mapOf(
+                            "roomId" to roomId,
+                            "callerId" to authUid,
+                            "callerName" to caller.displayName.ifBlank { "Live Caller" }.take(60),
+                            "callerStarId" to caller.starId.take(32),
+                            "callerAvatarUrl" to photoUrl,
+                            "callStatus" to "RINGING",
+                            "micMuted" to false,
+                            "hostEnabled" to false,
+                            "requestedSeatId" to cleanSeatId,
+                            "requestedSeatIndex" to cleanSeatIndex,
+                            "requestedAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -532,8 +827,31 @@ class LiveRoomRepository(
             val roomRef = db.collection("live_rooms").document(roomId)
             val callRef = roomRef.collection("audio_calls").document(call.callerId)
             val msgRef = roomRef.collection("messages").document()
-            db.runBatch { batch ->
-                batch.update(
+            val allSeatsSnap = roomRef.collection("seats")
+                .orderBy("seatIndex", Query.Direction.ASCENDING)
+                .get()
+                .await()
+            val seatRefs = allSeatsSnap.documents.map { it.reference }
+            val callerSnap = db.collection("users").document(call.callerId).get().await()
+            val callerAvatar = callerSnap.getString("originalLivePhotoUrl")
+                ?.ifBlank { callerSnap.getString("avatarUrl") }
+                ?.ifBlank { call.callerAvatarUrl }
+                ?: call.callerAvatarUrl
+
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                if (!roomSnap.exists() || roomSnap.getString("status") != "LIVE") {
+                    throw IllegalStateException("This room is no longer live")
+                }
+                require(roomSnap.getString("hostId") == uid) {
+                    "Only the Host can approve incoming calls or seat requests"
+                }
+                val seatSnaps = seatRefs.map { tx.get(it) }
+                val alreadySeated = seatSnaps.any {
+                    it.getString("seatStatus") == "OCCUPIED" && it.getString("guestId") == call.callerId
+                }
+
+                tx.update(
                     callRef,
                     mapOf(
                         "callStatus" to "ON_AIR",
@@ -542,19 +860,67 @@ class LiveRoomRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                batch.set(
+                tx.update(
+                    roomRef,
+                    mapOf(
+                        "approvedSeatUserIds" to FieldValue.arrayUnion(call.callerId),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                var placedSeatIdx: Long? = null
+                if (!alreadySeated) {
+                    val preferredSnap = if (call.requestedSeatId.isNotBlank()) {
+                        seatSnaps.firstOrNull { snap ->
+                            snap.id == call.requestedSeatId &&
+                                (snap.getString("seatStatus") == "OPEN" ||
+                                    (snap.getString("seatStatus") == "INVITED" && snap.getString("guestId") == call.callerId))
+                        }
+                    } else null
+                    val targetSeatSnap = preferredSnap ?: seatSnaps.firstOrNull { snap ->
+                        snap.getString("seatStatus") == "OPEN" ||
+                            (snap.getString("seatStatus") == "INVITED" && snap.getString("guestId") == call.callerId)
+                    }
+                    if (targetSeatSnap != null) {
+                        placedSeatIdx = targetSeatSnap.getLong("seatIndex")
+                        tx.update(
+                            targetSeatSnap.reference,
+                            mapOf(
+                                "guestId" to call.callerId,
+                                "guestName" to call.callerName.ifBlank { "Guest" }.take(60),
+                                "guestAvatarUrl" to callerAvatar.take(74_000),
+                                "seatStatus" to "OCCUPIED",
+                                "micMuted" to false,
+                                "cameraEnabled" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+
+                val roomType = roomSnap.getString("roomType") ?: "LIVE"
+                val displaySeat = placedSeatIdx?.let {
+                    if (roomType != "LIVE") it + 2 else it + 1
+                }
+                val joinText = if (displaySeat != null) {
+                    "Host approved ${call.callerName} to enter Seat #$displaySeat!"
+                } else {
+                    "Host approved ${call.callerName} for live audio call!"
+                }
+                tx.set(
                     msgRef,
                     mapOf(
                         "roomId" to roomId,
                         "senderId" to uid,
-                        "senderName" to "Live Call",
-                        "senderStarId" to "CALL",
-                        "text" to "${call.callerName} joined the live audio call!",
+                        "senderName" to "Host Approval",
+                        "senderStarId" to "HOST",
+                        "text" to joinText.take(300),
                         "messageType" to "SYSTEM",
                         "giftCoins" to 0L,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
+                null
             }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -572,9 +938,22 @@ class LiveRoomRepository(
             val ringing = calls.filter { it.callStatus == "RINGING" }
             if (ringing.isEmpty()) return Result.success(Unit)
             val roomRef = db.collection("live_rooms").document(roomId)
-            db.runBatch { batch ->
+            val allSeatsSnap = roomRef.collection("seats")
+                .orderBy("seatIndex", Query.Direction.ASCENDING)
+                .get()
+                .await()
+            val seatRefs = allSeatsSnap.documents.map { it.reference }
+
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                require(roomSnap.getString("hostId") == uid) {
+                    "Only the Host can approve incoming calls"
+                }
+                val seatSnaps = seatRefs.map { tx.get(it) }.toMutableList()
+                val claimedSeatIds = mutableSetOf<String>()
+
                 ringing.forEach { call ->
-                    batch.update(
+                    tx.update(
                         roomRef.collection("audio_calls").document(call.callerId),
                         mapOf(
                             "callStatus" to "ON_AIR",
@@ -583,20 +962,141 @@ class LiveRoomRepository(
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
+                    val alreadySeated = seatSnaps.any {
+                        it.getString("seatStatus") == "OCCUPIED" && it.getString("guestId") == call.callerId
+                    }
+                    if (!alreadySeated) {
+                        val preferred = if (call.requestedSeatId.isNotBlank()) {
+                            seatSnaps.firstOrNull {
+                                it.id == call.requestedSeatId &&
+                                    it.id !in claimedSeatIds &&
+                                    it.getString("seatStatus") == "OPEN"
+                            }
+                        } else null
+                        val openSeat = preferred ?: seatSnaps.firstOrNull {
+                            it.id !in claimedSeatIds && it.getString("seatStatus") == "OPEN"
+                        }
+                        if (openSeat != null) {
+                            claimedSeatIds.add(openSeat.id)
+                            tx.update(
+                                openSeat.reference,
+                                mapOf(
+                                    "guestId" to call.callerId,
+                                    "guestName" to call.callerName.ifBlank { "Guest" }.take(60),
+                                    "guestAvatarUrl" to call.callerAvatarUrl.take(74_000),
+                                    "seatStatus" to "OCCUPIED",
+                                    "micMuted" to false,
+                                    "cameraEnabled" to false,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                    }
                 }
-                batch.set(
+                val approvedArray = ringing.map { it.callerId }.toTypedArray()
+                tx.update(
+                    roomRef,
+                    mapOf(
+                        "approvedSeatUserIds" to FieldValue.arrayUnion(*approvedArray),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
                     roomRef.collection("messages").document(),
                     mapOf(
                         "roomId" to roomId,
                         "senderId" to uid,
-                        "senderName" to "Live Call",
-                        "senderStarId" to "CALL",
-                        "text" to "${ringing.size} caller(s) attended to the live audio conference!",
+                        "senderName" to "Host Approval",
+                        "senderStarId" to "HOST",
+                        "text" to "Host approved ${ringing.size} caller(s) to join!",
                         "messageType" to "SYSTEM",
                         "giftCoins" to 0L,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectAudioCall(roomId: String, callerId: String, callerName: String = ""): Result<Unit> {
+        val path = "live_rooms/$roomId/audio_calls/$callerId"
+        return try {
+            val uid = requireUserId()
+            val roomRef = db.collection("live_rooms").document(roomId)
+            val callRef = roomRef.collection("audio_calls").document(callerId)
+            val heldSeatsSnap = roomRef.collection("seats")
+                .whereEqualTo("guestId", callerId)
+                .get()
+                .await()
+            val heldSeatRefs = heldSeatsSnap.documents.map { it.reference }
+            val msgRef = roomRef.collection("messages").document()
+
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                require(roomSnap.getString("hostId") == uid) {
+                    "Only the Host can reject call or seat requests"
+                }
+                val callSnap = tx.get(callRef)
+                val seatSnaps = heldSeatRefs.map { tx.get(it) }
+                if (callSnap.exists()) {
+                    tx.update(
+                        callRef,
+                        mapOf(
+                            "callStatus" to "REJECTED",
+                            "hostEnabled" to false,
+                            "micMuted" to true,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                seatSnaps.forEach { seatSnap ->
+                    if (seatSnap.exists() && seatSnap.getString("guestId") == callerId) {
+                        tx.update(
+                            seatSnap.reference,
+                            mapOf(
+                                "guestId" to "",
+                                "guestName" to "",
+                                "guestAvatarUrl" to "",
+                                "seatStatus" to "OPEN",
+                                "micMuted" to false,
+                                "cameraEnabled" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+                tx.update(
+                    roomRef,
+                    mapOf(
+                        "approvedSeatUserIds" to FieldValue.arrayRemove(callerId),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val cleanName = callerName.trim()
+                    .ifBlank { callSnap.getString("callerName").orEmpty() }
+                    .ifBlank { "User" }
+                    .take(60)
+                tx.set(
+                    msgRef,
+                    mapOf(
+                        "roomId" to roomId,
+                        "senderId" to uid,
+                        "senderName" to "Host Approval",
+                        "senderStarId" to "HOST",
+                        "text" to "Host rejected $cleanName's request.".take(300),
+                        "messageType" to "SYSTEM",
+                        "giftCoins" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                null
             }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -610,7 +1110,11 @@ class LiveRoomRepository(
     suspend fun setAudioCallActiveState(roomId: String, callerId: String, turnOn: Boolean): Result<Unit> {
         val path = "live_rooms/$roomId/audio_calls/$callerId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            val roomSnap = db.collection("live_rooms").document(roomId).get().await()
+            require(roomSnap.getString("hostId") == uid) {
+                "Only the Host can control caller ON AIR / HOLD state"
+            }
             db.document(path).update(
                 mapOf(
                     "callStatus" to if (turnOn) "ON_AIR" else "HOLD",
@@ -630,7 +1134,11 @@ class LiveRoomRepository(
     suspend fun toggleAudioCallMic(roomId: String, callerId: String, mute: Boolean): Result<Unit> {
         val path = "live_rooms/$roomId/audio_calls/$callerId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            val roomSnap = db.collection("live_rooms").document(roomId).get().await()
+            require(roomSnap.getString("hostId") == uid) {
+                "Only the Host can mute or unmute caller microphones"
+            }
             db.document(path).update(
                 mapOf(
                     "micMuted" to mute,
@@ -649,14 +1157,62 @@ class LiveRoomRepository(
     suspend fun cutAudioCall(roomId: String, callerId: String): Result<Unit> {
         val path = "live_rooms/$roomId/audio_calls/$callerId"
         return try {
-            requireUserId()
-            db.document(path).update(
-                mapOf(
-                    "callStatus" to "ENDED",
-                    "hostEnabled" to false,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val uid = requireUserId()
+            val roomRef = db.collection("live_rooms").document(roomId)
+            val callRef = roomRef.collection("audio_calls").document(callerId)
+            val heldSeatsSnap = roomRef.collection("seats")
+                .whereEqualTo("guestId", callerId)
+                .get()
+                .await()
+            val heldSeatRefs = heldSeatsSnap.documents.map { it.reference }
+
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                val hostId = roomSnap.getString("hostId").orEmpty()
+                if (uid != hostId && uid != callerId) {
+                    throw IllegalStateException("Only the Host can disconnect another user's call")
+                }
+                val callSnap = tx.get(callRef)
+                val seatSnaps = heldSeatRefs.map { tx.get(it) }
+                val isHostRejectingRinging = uid == hostId && callSnap.getString("callStatus") == "RINGING"
+
+                if (callSnap.exists()) {
+                    tx.update(
+                        callRef,
+                        mapOf(
+                            "callStatus" to if (isHostRejectingRinging) "REJECTED" else "ENDED",
+                            "hostEnabled" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                if (uid == hostId) {
+                    seatSnaps.forEach { seatSnap ->
+                        if (seatSnap.exists() && seatSnap.getString("guestId") == callerId) {
+                            tx.update(
+                                seatSnap.reference,
+                                mapOf(
+                                    "guestId" to "",
+                                    "guestName" to "",
+                                    "guestAvatarUrl" to "",
+                                    "seatStatus" to "OPEN",
+                                    "micMuted" to false,
+                                    "cameraEnabled" to false,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                    }
+                    tx.update(
+                        roomRef,
+                        mapOf(
+                            "approvedSeatUserIds" to FieldValue.arrayRemove(callerId),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -669,21 +1225,51 @@ class LiveRoomRepository(
     suspend fun cutAllAudioCalls(roomId: String, calls: List<LiveAudioCall>): Result<Unit> {
         val path = "live_rooms/$roomId/audio_calls"
         return try {
-            requireUserId()
-            val active = calls.filter { it.callStatus != "ENDED" }
-            if (active.isEmpty()) return Result.success(Unit)
+            val uid = requireUserId()
             val roomRef = db.collection("live_rooms").document(roomId)
+            val roomSnap = roomRef.get().await()
+            require(roomSnap.getString("hostId") == uid) {
+                "Only the Host can cut all calls"
+            }
+            val active = calls.filter { it.callStatus != "ENDED" && it.callStatus != "REJECTED" }
+            if (active.isEmpty()) return Result.success(Unit)
+            val seatsSnap = roomRef.collection("seats").get().await()
+            val activeCallerIds = active.map { it.callerId }.toSet()
+
             db.runBatch { batch ->
                 active.forEach { call ->
                     batch.update(
                         roomRef.collection("audio_calls").document(call.callerId),
                         mapOf(
-                            "callStatus" to "ENDED",
+                            "callStatus" to if (call.callStatus == "RINGING") "REJECTED" else "ENDED",
                             "hostEnabled" to false,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
                 }
+                seatsSnap.documents.forEach { seatDoc ->
+                    if (seatDoc.getString("guestId") in activeCallerIds) {
+                        batch.update(
+                            seatDoc.reference,
+                            mapOf(
+                                "guestId" to "",
+                                "guestName" to "",
+                                "guestAvatarUrl" to "",
+                                "seatStatus" to "OPEN",
+                                "micMuted" to false,
+                                "cameraEnabled" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+                batch.update(
+                    roomRef,
+                    mapOf(
+                        "approvedSeatUserIds" to emptyList<String>(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
             }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -702,7 +1288,11 @@ class LiveRoomRepository(
     ): Result<Unit> {
         val path = "live_rooms/$roomId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            val roomSnap = db.collection("live_rooms").document(roomId).get().await()
+            require(roomSnap.getString("hostId") == uid) {
+                "Only the Host can manage room moderation"
+            }
             require(field in listOf("mutedUserIds", "blockedUserIds", "moderatorIds"))
             val op = if (add) FieldValue.arrayUnion(targetUid) else FieldValue.arrayRemove(targetUid)
             db.collection("live_rooms").document(roomId).update(
@@ -711,6 +1301,188 @@ class LiveRoomRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun kickOrBlockUser(
+        roomId: String,
+        targetUid: String,
+        targetName: String,
+        option: RoomKickOption
+    ): Result<Unit> {
+        val path = "live_rooms/$roomId"
+        return try {
+            val callerUid = requireUserId()
+            require(targetUid.isNotBlank()) { "Target user ID missing" }
+            val roomRef = db.collection("live_rooms").document(roomId)
+            val heldSeatsSnap = roomRef.collection("seats")
+                .whereEqualTo("guestId", targetUid)
+                .get()
+                .await()
+            val heldSeatRefs = heldSeatsSnap.documents.map { it.reference }
+            val callRef = roomRef.collection("audio_calls").document(targetUid)
+            val msgRef = roomRef.collection("messages").document()
+
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                if (!roomSnap.exists()) {
+                    throw IllegalStateException("Room not found")
+                }
+                val hostId = roomSnap.getString("hostId").orEmpty()
+                if (callerUid != hostId) {
+                    throw IllegalStateException("Only the Host can remove or block users")
+                }
+                if (targetUid == hostId) {
+                    throw IllegalArgumentException("Host cannot be removed from their own room")
+                }
+                val callSnap = tx.get(callRef)
+                val seatSnaps = heldSeatRefs.map { tx.get(it) }
+
+                seatSnaps.forEach { seatSnap ->
+                    if (seatSnap.exists() && seatSnap.getString("guestId") == targetUid) {
+                        tx.update(
+                            seatSnap.reference,
+                            mapOf(
+                                "guestId" to "",
+                                "guestName" to "",
+                                "guestAvatarUrl" to "",
+                                "seatStatus" to "OPEN",
+                                "micMuted" to false,
+                                "cameraEnabled" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+
+                if (callSnap.exists() && callSnap.getString("callStatus") !in listOf("ENDED", "REJECTED")) {
+                    tx.update(
+                        callRef,
+                        mapOf(
+                            "callStatus" to "ENDED",
+                            "hostEnabled" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+
+                val nowMs = System.currentTimeMillis()
+                val currentKicks = (roomSnap.get("kickedUntilByUser") as? Map<*, *>)
+                    ?.entries
+                    ?.mapNotNull { entry ->
+                        val k = entry.key as? String
+                        val v = (entry.value as? Number)?.toLong()
+                        if (!k.isNullOrBlank() && v != null && v > nowMs && k != targetUid) {
+                            k to v
+                        } else {
+                            null
+                        }
+                    }
+                    ?.sortedByDescending { it.second }
+                    ?.take(195)
+                    ?.toMap(mutableMapOf())
+                    ?: mutableMapOf()
+
+                val updates = mutableMapOf<String, Any>(
+                    "approvedSeatUserIds" to FieldValue.arrayRemove(targetUid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (option.isPermanent) {
+                    updates["blockedUserIds"] = FieldValue.arrayUnion(targetUid)
+                    updates["kickedUntilByUser"] = currentKicks
+                    updates["moderatorIds"] = FieldValue.arrayRemove(targetUid)
+                } else {
+                    currentKicks[targetUid] = nowMs + option.durationMillis
+                    updates["kickedUntilByUser"] = currentKicks
+                }
+                tx.update(roomRef, updates)
+
+                val cleanName = targetName.trim().ifBlank { "Guest" }.take(60)
+                tx.set(
+                    msgRef,
+                    mapOf(
+                        "roomId" to roomId,
+                        "senderId" to callerUid,
+                        "senderName" to "Host Control",
+                        "senderStarId" to "HOST",
+                        "text" to "$cleanName was removed (${option.label})".take(300),
+                        "messageType" to "SYSTEM",
+                        "giftCoins" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun allowUserBack(
+        roomId: String,
+        targetUid: String,
+        targetName: String
+    ): Result<Unit> {
+        val path = "live_rooms/$roomId"
+        return try {
+            val callerUid = requireUserId()
+            require(targetUid.isNotBlank()) { "Target user ID missing" }
+            val roomRef = db.collection("live_rooms").document(roomId)
+            val msgRef = roomRef.collection("messages").document()
+            db.runTransaction { tx ->
+                val roomSnap = tx.get(roomRef)
+                if (!roomSnap.exists()) throw IllegalStateException("Room not found")
+                if (roomSnap.getString("hostId") != callerUid) {
+                    throw IllegalStateException("Only the Host can allow removed users back")
+                }
+                val nowMs = System.currentTimeMillis()
+                val updatedKicks = (roomSnap.get("kickedUntilByUser") as? Map<*, *>)
+                    ?.entries
+                    ?.mapNotNull { entry ->
+                        val k = entry.key as? String
+                        val v = (entry.value as? Number)?.toLong()
+                        if (!k.isNullOrBlank() && v != null && v > nowMs && k != targetUid) {
+                            k to v
+                        } else {
+                            null
+                        }
+                    }
+                    ?.toMap()
+                    ?: emptyMap()
+                tx.update(
+                    roomRef,
+                    mapOf(
+                        "blockedUserIds" to FieldValue.arrayRemove(targetUid),
+                        "kickedUntilByUser" to updatedKicks,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val cleanName = targetName.trim().ifBlank { "Guest" }.take(60)
+                tx.set(
+                    msgRef,
+                    mapOf(
+                        "roomId" to roomId,
+                        "senderId" to callerUid,
+                        "senderName" to "Room Control",
+                        "senderStarId" to "MOD",
+                        "text" to "$cleanName is allowed back in the room".take(300),
+                        "messageType" to "SYSTEM",
+                        "giftCoins" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -857,7 +1629,7 @@ class LiveRoomRepository(
                         "pkMode" to cleanMode,
                         "pkOpponentId" to opponentId.take(128),
                         "pkOpponentName" to cleanName,
-                        "pkOpponentAvatarUrl" to opponentAvatarUrl.take(500),
+                        "pkOpponentAvatarUrl" to opponentAvatarUrl.take(74_000),
                         "pkOpponentRoomId" to opponentRoomId.take(128),
                         "pkLabel" to cleanLabel,
                         "pkLeftScore" to 0L,
@@ -919,7 +1691,7 @@ class LiveRoomRepository(
             val snap = roomRef.get().await()
             val hostId = (snap.getString("hostId") ?: uid).take(128)
             val hostName = (snap.getString("hostName") ?: "Host").take(60)
-            val hostAvatar = (snap.getString("hostAvatarUrl") ?: "").take(500)
+            val hostAvatar = (snap.getString("hostAvatarUrl") ?: "").take(74_000)
             val roomTitle = (snap.getString("title") ?: "").take(100)
             val rawRoomType = snap.getString("roomType") ?: "LIVE"
             val roomType = if (rawRoomType in listOf("LIVE", "PARTY_VIDEO", "PARTY_VOICE")) rawRoomType else "LIVE"
@@ -927,7 +1699,7 @@ class LiveRoomRepository(
             val pkMode = if (rawPkMode in listOf("VIDEO", "AUDIO", "")) rawPkMode else "VIDEO"
             val oppId = (snap.getString("pkOpponentId") ?: "").take(128)
             val oppName = (snap.getString("pkOpponentName") ?: "Challenger").take(60)
-            val oppAvatar = (snap.getString("pkOpponentAvatarUrl") ?: "").take(500)
+            val oppAvatar = (snap.getString("pkOpponentAvatarUrl") ?: "").take(74_000)
             val pkLabel = (snap.getString("pkLabel") ?: "PK Battle").take(60)
             val leftScore = (snap.getLong("pkLeftScore") ?: 0L).coerceAtLeast(0L)
             val rightScore = (snap.getLong("pkRightScore") ?: 0L).coerceAtLeast(0L)
@@ -1267,6 +2039,9 @@ class LiveRoomRepository(
             }
 
             val targetRecipientId = recipientId.ifBlank { room.hostId }
+            require(targetRecipientId != uid) {
+                "You cannot send gifts to yourself! Select a guest, host, or PK challenger."
+            }
             val cleanRecipientName = recipientName.ifBlank { room.hostName.ifBlank { "Host" } }.take(60)
             val isLuckyCategory = gift.luckyReturnEnabled ||
                 gift.category.equals("Lucky", ignoreCase = true) ||
@@ -1363,6 +2138,7 @@ class LiveRoomRepository(
                 val xpGained = (pkGiftValue / 10L).coerceAtLeast(4L * actualQty)
                 val prevSent = senderSnap.getLong("totalGiftsSent") ?: 0L
                 val prevXp = senderSnap.getLong("xpPoints") ?: 0L
+                val prevWealthPts = senderSnap.getLong("wealthPoints") ?: 0L
                 val prevSenderDiamonds = senderSnap.getLong("diamonds") ?: 0L
                 val prevSenderPkPoints = senderSnap.getLong("pkTotalPoints") ?: 0L
                 val prevPlays = senderSnap.getLong("luckyPlaysCount") ?: 0L
@@ -1371,7 +2147,6 @@ class LiveRoomRepository(
                 val prevDailyLucky = if (lastDate == today) (senderSnap.getLong("dailyLuckyGiftSpentCoins") ?: 0L) else 0L
 
                 val pkSupporterBonusDiamonds = if (isPkActive) (pkGiftValue / 5L).coerceAtLeast(1L).coerceAtMost(25_000L) else 0L
-                val selfGiftDiamonds = if (targetRecipientId == uid) totalDiamonds else 0L
                 val nextCoins = (currentCoins - spentCoins + returnCoins).coerceAtLeast(0L)
                 val nextXp = prevXp + xpGained
                 val unlockIds = mutableListOf(gift.id)
@@ -1382,13 +2157,14 @@ class LiveRoomRepository(
                     "coins" to nextCoins,
                     "totalGiftsSent" to (prevSent + actualQty),
                     "xpPoints" to nextXp,
+                    "wealthPoints" to (prevWealthPts + pkGiftValue),
                     "unlockedGiftIds" to FieldValue.arrayUnion(*unlockIds.toTypedArray()),
                     "bagGiftCounts" to bagMap,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 if (isPkActive) {
                     senderUpdate["pkTotalPoints"] = prevSenderPkPoints + pkGiftValue
-                    senderUpdate["diamonds"] = prevSenderDiamonds + pkSupporterBonusDiamonds + selfGiftDiamonds
+                    senderUpdate["diamonds"] = prevSenderDiamonds + pkSupporterBonusDiamonds
                 }
                 if (isLuckyGift) {
                     senderUpdate["luckyPlaysCount"] = prevPlays + 1L
@@ -1398,14 +2174,16 @@ class LiveRoomRepository(
                 }
                 tx.update(senderRef, senderUpdate)
 
-                if (targetRecipientId != uid && recipientSnap != null && recipientSnap.exists()) {
+                if (recipientSnap != null && recipientSnap.exists()) {
                     val currentDiamonds = recipientSnap.getLong("diamonds") ?: 0L
                     val currentGiftsRecv = recipientSnap.getLong("totalGiftsReceived") ?: 0L
+                    val currentLivePts = recipientSnap.getLong("livePoints") ?: 0L
                     tx.update(
                         recipientRef,
                         mapOf(
                             "diamonds" to (currentDiamonds + totalDiamonds),
                             "totalGiftsReceived" to (currentGiftsRecv + 1L),
+                            "livePoints" to (currentLivePts + pkGiftValue),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -1425,11 +2203,11 @@ class LiveRoomRepository(
 
                 val qtyLabel = if (actualQty > 1L) "${actualQty}x " else ""
                 val luckyTextSuffix = buildString {
-                    if (returnCoins > 0L) append(" | Lucky Win +$returnCoins ($multiplierLabel)!")
-                    if (backGift != null) append(" | Back Gift: +1 ${backGift.name}!")
+                    if (returnCoins > 0L) append(" ⚡ Lucky Fortune +$returnCoins ($multiplierLabel)!")
+                    if (backGift != null) append(" 🎁 Vaulted +1 ${backGift.name} in Bag!")
                 }
-                val messagePrefix = if (useFromBag) "Sent Bag Back-Gift" else "Sent"
-                val costNote = if (useFromBag) "(Free Bag Gift)" else "($spentCoins coins)"
+                val messagePrefix = if (useFromBag) "✦ Bag Vault Drop: Unleashed" else "✦ Showered"
+                val costNote = if (useFromBag) "• Free Vault Gift ✨" else "• ✨ $spentCoins Coins"
                 tx.set(
                     msgRef,
                     mapOf(
@@ -1437,8 +2215,8 @@ class LiveRoomRepository(
                         "senderId" to uid,
                         "senderName" to sender.displayName.ifBlank { "Fan" }.take(60),
                         "senderStarId" to sender.starId.take(32),
-                        "senderAvatarUrl" to sender.avatarUrl.take(500),
-                        "text" to "$messagePrefix $qtyLabel${gift.name} to $cleanRecipientName $costNote$luckyTextSuffix".take(300),
+                        "senderAvatarUrl" to sender.originalLivePhotoUrl.ifBlank { sender.avatarUrl }.take(74_000),
+                        "text" to "$messagePrefix $qtyLabel${gift.name} upon $cleanRecipientName $costNote$luckyTextSuffix".take(300),
                         "messageType" to "GIFT",
                         "giftId" to gift.id,
                         "giftName" to gift.name,
@@ -1464,7 +2242,7 @@ class LiveRoomRepository(
                         "coinsDelta" to -spentCoins,
                         "diamondsDelta" to 0L,
                         "amountUsd" to 0.0,
-                        "description" to "$messagePrefix $qtyLabel${gift.name} to $cleanRecipientName".take(200),
+                        "description" to "$messagePrefix $qtyLabel${gift.name} upon $cleanRecipientName".take(200),
                         "status" to "COMPLETED",
                         "createdAt" to FieldValue.serverTimestamp()
                     )
@@ -1481,7 +2259,7 @@ class LiveRoomRepository(
                             "coinsDelta" to 0L,
                             "diamondsDelta" to totalDiamonds,
                             "amountUsd" to 0.0,
-                            "description" to "Received $qtyLabel${gift.name} from ${sender.displayName}".take(200),
+                            "description" to "Received starlight $qtyLabel${gift.name} from ${sender.displayName}".take(200),
                             "status" to "COMPLETED",
                             "createdAt" to FieldValue.serverTimestamp()
                         )
@@ -1499,7 +2277,7 @@ class LiveRoomRepository(
                             "coinsDelta" to returnCoins,
                             "diamondsDelta" to 0L,
                             "amountUsd" to 0.0,
-                            "description" to "Lucky Play Award ($multiplierLabel) on $qtyLabel${gift.name}: +$returnCoins Coins${if (backGift != null) " + Back Gift ${backGift.name}" else ""}".take(200),
+                            "description" to "Lucky Fortune ($multiplierLabel) on $qtyLabel${gift.name}: +$returnCoins Coins${if (backGift != null) " + Vaulted ${backGift.name}" else ""}".take(200),
                             "status" to "COMPLETED",
                             "createdAt" to FieldValue.serverTimestamp()
                         )
@@ -1566,7 +2344,12 @@ class LiveRoomRepository(
                     returnCoins = returnCoins,
                     multiplierLabel = multiplierLabel,
                     xpGained = xpGained,
-                    newLevel = maxOf(sender.userLevel, 1L + nextXp / 1_000L),
+                    newLevel = maxOf(
+                        sender.userLevel,
+                        levelFromXp(nextXp + (sender.liveXp() / 10L)),
+                        levelFromPoints(prevWealthPts + pkGiftValue),
+                        sender.liveLevel()
+                    ).coerceIn(1L, 500L),
                     backGift = backGift
                 )
             }.await()
@@ -1754,7 +2537,7 @@ class LiveRoomRepository(
                     "senderId" to uid,
                     "senderName" to displayName,
                     "senderStarId" to user.starId.take(32),
-                    "senderAvatarUrl" to user.avatarUrl.take(500),
+                    "senderAvatarUrl" to user.originalLivePhotoUrl.ifBlank { user.avatarUrl }.take(74_000),
                     "text" to "$displayName arrived riding ${ride.name}!",
                     "messageType" to "SYSTEM",
                     "giftCoins" to 0L,
@@ -1888,6 +2671,7 @@ class LiveRoomRepository(
                 val xpGained = (giftValue / 10L).coerceAtLeast(4L * actualQty)
                 val prevSent = senderSnap.getLong("totalGiftsSent") ?: 0L
                 val prevXp = senderSnap.getLong("xpPoints") ?: 0L
+                val prevWealthPts = senderSnap.getLong("wealthPoints") ?: 0L
                 val prevPlays = senderSnap.getLong("luckyPlaysCount") ?: 0L
                 val prevWon = senderSnap.getLong("luckyTotalWonCoins") ?: 0L
                 val lastDate = senderSnap.getString("lastRewardDate") ?: ""
@@ -1902,6 +2686,7 @@ class LiveRoomRepository(
                     "coins" to nextCoins,
                     "totalGiftsSent" to (prevSent + actualQty),
                     "xpPoints" to nextXp,
+                    "wealthPoints" to (prevWealthPts + giftValue),
                     "unlockedGiftIds" to FieldValue.arrayUnion(*unlockIds.toTypedArray()),
                     "bagGiftCounts" to bagMap,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1917,11 +2702,13 @@ class LiveRoomRepository(
                 if (recipientSnap.exists()) {
                     val currentDiamonds = recipientSnap.getLong("diamonds") ?: 0L
                     val currentGiftsRecv = recipientSnap.getLong("totalGiftsReceived") ?: 0L
+                    val currentLivePts = recipientSnap.getLong("livePoints") ?: 0L
                     tx.update(
                         recipientRef,
                         mapOf(
                             "diamonds" to (currentDiamonds + totalDiamonds),
                             "totalGiftsReceived" to (currentGiftsRecv + 1L),
+                            "livePoints" to (currentLivePts + giftValue),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -1964,8 +2751,8 @@ class LiveRoomRepository(
                                 recipient.userId to cleanRecipientName
                             ),
                             "participantAvatars" to mapOf(
-                                uid to sender.avatarUrl.take(500),
-                                recipient.userId to recipient.avatarUrl.take(500)
+                                uid to sender.originalLivePhotoUrl.ifBlank { sender.avatarUrl }.take(74_000),
+                                recipient.userId to recipient.originalLivePhotoUrl.ifBlank { recipient.avatarUrl }.take(74_000)
                             ),
                             "lastMessage" to preview,
                             "lastSenderId" to uid,
@@ -1983,8 +2770,8 @@ class LiveRoomRepository(
                         mapOf(
                             "participantNames.$uid" to cleanSenderName,
                             "participantNames.${recipient.userId}" to cleanRecipientName,
-                            "participantAvatars.$uid" to sender.avatarUrl.take(500),
-                            "participantAvatars.${recipient.userId}" to recipient.avatarUrl.take(500),
+                            "participantAvatars.$uid" to sender.originalLivePhotoUrl.ifBlank { sender.avatarUrl }.take(74_000),
+                            "participantAvatars.${recipient.userId}" to recipient.originalLivePhotoUrl.ifBlank { recipient.avatarUrl }.take(74_000),
                             "lastMessage" to preview,
                             "lastSenderId" to uid,
                             "unreadByUser.${recipient.userId}" to FieldValue.increment(1L),
@@ -2084,7 +2871,12 @@ class LiveRoomRepository(
                     returnCoins = returnCoins,
                     multiplierLabel = multiplierLabel,
                     xpGained = xpGained,
-                    newLevel = maxOf(sender.userLevel, 1L + nextXp / 1_000L),
+                    newLevel = maxOf(
+                        sender.userLevel,
+                        levelFromXp(nextXp + (sender.liveXp() / 10L)),
+                        levelFromPoints(prevWealthPts + giftValue),
+                        sender.liveLevel()
+                    ).coerceIn(1L, 500L),
                     backGift = backGift
                 )
             }.await()

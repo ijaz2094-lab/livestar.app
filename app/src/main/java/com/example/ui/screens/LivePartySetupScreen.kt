@@ -101,6 +101,7 @@ import com.example.data.model.defaultCrownSeatsForTotal
 import com.example.ui.components.KeyRoomPasswordDialog
 import com.example.ui.components.RoomCoverImage
 import com.example.ui.components.RoomMoreOptionsSheet
+import com.example.ui.components.persistPickedPhotoForSync
 import com.example.ui.theme.CoralPulse
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricViolet
@@ -121,6 +122,7 @@ fun LivePartySetupScreen(
         title: String,
         category: String,
         coverKey: String,
+        customCoverPhotoUrl: String,
         maxSeats: Int,
         roomType: String,
         crownSeats: Int,
@@ -133,6 +135,7 @@ fun LivePartySetupScreen(
 ) {
     val context = LocalContext.current
     val isAdmin = currentUser.role.equals("ADMIN", ignoreCase = true)
+    val isFemale = currentUser.gender.equals("FEMALE", ignoreCase = true)
     val userLevel = currentUser.effectiveLevel()
     val eligibility = remember(currentUser) {
         currentUser.evaluateLiveEligibility()
@@ -168,6 +171,8 @@ fun LivePartySetupScreen(
     var selectedCategory by remember { mutableStateOf("Chatting") }
     var coverKey by remember { mutableStateOf("party") }
     var pickedCoverUri by remember { mutableStateOf<Uri?>(null) }
+    var encodedPickedCover by remember { mutableStateOf("") }
+    val hostOriginalCover = currentUser.originalLivePhotoUrl.ifBlank { currentUser.avatarUrl }
     var locationTagEnabled by remember { mutableStateOf(true) }
     var useFrontCamera by remember { mutableStateOf(true) }
     var showMoreSheet by remember { mutableStateOf(false) }
@@ -194,6 +199,7 @@ fun LivePartySetupScreen(
     ) { uri ->
         if (uri != null) {
             pickedCoverUri = uri
+            encodedPickedCover = persistPickedPhotoForSync(context, uri, "cover")
         }
     }
 
@@ -375,6 +381,15 @@ fun LivePartySetupScreen(
                                     model = pickedCoverUri,
                                     contentDescription = "Room cover",
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else if (hostOriginalCover.isNotBlank()) {
+                                AsyncImage(
+                                    model = hostOriginalCover,
+                                    contentDescription = "Original Profile Cover",
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
@@ -655,7 +670,11 @@ fun LivePartySetupScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = "Men & Women Open • Lv.5=50 Seats • Lv.10=100",
+                            text = if (isFemale) {
+                                "Women: All Seats & Live Unlocked (No Level Limit)"
+                            } else {
+                                "Men: Lv.5=50 Seats • Lv.10=100 Seats"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = EmeraldLive,
                             fontWeight = FontWeight.Bold,
@@ -684,6 +703,7 @@ fun LivePartySetupScreen(
                             selected = isSelected,
                             userLevel = userLevel,
                             isAdmin = isAdmin,
+                            isFemale = isFemale,
                             onClick = {
                                 selectedPartySeats = preset.seats
                                 selectedCrownSeats = preset.crownSeats
@@ -695,11 +715,12 @@ fun LivePartySetupScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 val guestBelow = (selectedPartySeats - selectedCrownSeats).coerceAtLeast(0)
+                val reqLabel = if (isFemale) "Women Free" else "Lv.${partyEligibility.requiredLevel}+"
                 Text(
                     text = if (guestBelow > 0) {
-                        "Host + $selectedCrownSeats Crown + $guestBelow Guest Seats ($selectedPartySeats Total • Lv.${partyEligibility.requiredLevel}+)"
+                        "Host + $selectedCrownSeats Crown + $guestBelow Guest Seats ($selectedPartySeats Total • $reqLabel)"
                     } else {
-                        "Host + $selectedCrownSeats Crown Seats ($selectedPartySeats Seat VIP Audio • Lv.${partyEligibility.requiredLevel}+)"
+                        "Host + $selectedCrownSeats Crown Seats ($selectedPartySeats Seat VIP Audio • $reqLabel)"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (partyEligibility.isUnlocked) StarGold else CoralPulse,
@@ -905,10 +926,12 @@ fun LivePartySetupScreen(
                             showLockDialog = true
                             return@Button
                         }
+                        val finalCoverPhoto = encodedPickedCover.ifBlank { hostOriginalCover }
                         onLaunchRoom(
                             finalTitle,
                             selectedCategory,
                             coverKey,
+                            finalCoverPhoto,
                             seats,
                             roomType,
                             crowns,
@@ -1054,9 +1077,10 @@ private fun SeatLayoutOption(
     selected: Boolean,
     userLevel: Long = 1L,
     isAdmin: Boolean = false,
+    isFemale: Boolean = false,
     onClick: () -> Unit
 ) {
-    val isUnlocked = isAdmin || userLevel >= preset.minLevel
+    val isUnlocked = isFemale || isAdmin || userLevel >= preset.minLevel
     val cellColor = if (selected) Color.White else Color.White.copy(alpha = if (isUnlocked) 0.35f else 0.18f)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1108,14 +1132,15 @@ private fun SeatLayoutOption(
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
         )
         Text(
-            text = if (preset.minLevel > 1L) {
-                if (isUnlocked) "Lv.${preset.minLevel}+ Open" else "Lock Lv.${preset.minLevel}"
-            } else {
-                preset.crownLabel
+            text = when {
+                isFemale -> "Women Open"
+                preset.minLevel > 1L -> if (isUnlocked) "Lv.${preset.minLevel}+ Open" else "Lock Lv.${preset.minLevel}"
+                else -> preset.crownLabel
             },
             style = MaterialTheme.typography.labelSmall,
             fontSize = 9.sp,
             color = when {
+                isFemale -> EmeraldLive
                 preset.minLevel > 1L && !isUnlocked -> CoralPulse
                 preset.minLevel > 1L -> EmeraldLive
                 else -> StarGold

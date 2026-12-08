@@ -1204,7 +1204,17 @@ class WalletAgencyRepository(
         }
     }
 
-    suspend fun recordHostStreamMinute(isPartyRoom: Boolean, minutesToAdd: Long = 1L): Result<Unit> {
+    data class StreamMinuteOutcome(
+        val autoRewardType: String = "",
+        val autoRewardCoins: Long = 0L,
+        val message: String = ""
+    )
+
+    suspend fun recordHostStreamMinute(
+        isPartyRoom: Boolean,
+        minutesToAdd: Long = 1L,
+        settings: PlatformSettings = PlatformSettings()
+    ): Result<StreamMinuteOutcome> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
         return try {
@@ -1212,10 +1222,23 @@ class WalletAgencyRepository(
             val safeAdd = minutesToAdd.coerceIn(1L, 60L)
             val userRef = db.collection("users").document(uid)
             val referralRef = db.collection("referrals").document(uid)
+            val txRef = db.collection("transactions").document()
 
-            val updatedMonthly = db.runTransaction { tx ->
+            val liveTargetMins = settings.resolvedLiveAutoRewardMinutes()
+            val partyTargetMins = settings.rewardRequiredMinutes.coerceAtLeast(1L)
+            val liveRewardCoins = settings.liveHourlyRewardCoins.coerceAtLeast(1L)
+            val partyRewardCoins = settings.partyHourlyRewardCoins.coerceAtLeast(1L)
+
+            data class InternalOutcome(
+                val nextMonthly: Long,
+                val rewardOutcome: StreamMinuteOutcome
+            )
+
+            val txResult = db.runTransaction { tx ->
                 val snap = tx.get(userRef)
-                if (!snap.exists()) return@runTransaction 0L
+                if (!snap.exists()) {
+                    return@runTransaction InternalOutcome(0L, StreamMinuteOutcome())
+                }
                 val lastDate = snap.getString("lastRewardDate") ?: ""
                 val currentDailyLive = if (lastDate == today) (snap.getLong("dailyLiveMinutes") ?: 0L) else 0L
                 val currentDailyParty = if (lastDate == today) (snap.getLong("dailyPartyMinutes") ?: 0L) else 0L
@@ -1223,17 +1246,82 @@ class WalletAgencyRepository(
                 val nextDailyParty = if (isPartyRoom) (currentDailyParty + safeAdd).coerceAtMost(1440L) else currentDailyParty
                 val nextMonthly = (snap.getLong("monthlyLiveMinutes") ?: 0L) + safeAdd
 
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "dailyLiveMinutes" to nextDailyLive,
-                        "dailyPartyMinutes" to nextDailyParty,
-                        "lastRewardDate" to today,
-                        "monthlyLiveMinutes" to nextMonthly,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                val currentCoins = snap.getLong("coins") ?: 0L
+                val prevTodayCoins = if (lastDate == today) (snap.getLong("todayTaskCoins") ?: 0L) else 0L
+                val prevWeeklyCoins = snap.getLong("weeklyTaskCoins") ?: 0L
+
+                val shouldAutoLive = settings.rewardsEnabled &&
+                    !isPartyRoom &&
+                    snap.getString("lastLiveRewardClaimDate") != today &&
+                    nextDailyLive >= liveTargetMins
+                val shouldAutoParty = settings.rewardsEnabled &&
+                    isPartyRoom &&
+                    snap.getString("lastPartyRewardClaimDate") != today &&
+                    nextDailyParty >= partyTargetMins
+
+                val updates = mutableMapOf<String, Any>(
+                    "dailyLiveMinutes" to nextDailyLive,
+                    "dailyPartyMinutes" to nextDailyParty,
+                    "lastRewardDate" to today,
+                    "monthlyLiveMinutes" to nextMonthly,
+                    "updatedAt" to FieldValue.serverTimestamp()
                 )
-                nextMonthly
+
+                var outcome = StreamMinuteOutcome()
+                if (shouldAutoLive) {
+                    updates["coins"] = currentCoins + liveRewardCoins
+                    updates["todayTaskCoins"] = prevTodayCoins + liveRewardCoins
+                    updates["weeklyTaskCoins"] = prevWeeklyCoins + liveRewardCoins
+                    updates["lastLiveRewardClaimDate"] = today
+                    tx.set(
+                        txRef,
+                        mapOf(
+                            "userId" to uid,
+                            "counterpartyId" to "AUTO_REWARD",
+                            "roomId" to "",
+                            "type" to "REWARD_CLAIM",
+                            "coinsDelta" to liveRewardCoins,
+                            "diamondsDelta" to 0L,
+                            "amountUsd" to 0.0,
+                            "description" to "Auto Live Reward ($liveTargetMins min live): +$liveRewardCoins Coins",
+                            "status" to "COMPLETED",
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    outcome = StreamMinuteOutcome(
+                        autoRewardType = "LIVE",
+                        autoRewardCoins = liveRewardCoins,
+                        message = "Auto-Reward! +$liveRewardCoins Coins credited for $liveTargetMins mins Live!"
+                    )
+                } else if (shouldAutoParty) {
+                    updates["coins"] = currentCoins + partyRewardCoins
+                    updates["todayTaskCoins"] = prevTodayCoins + partyRewardCoins
+                    updates["weeklyTaskCoins"] = prevWeeklyCoins + partyRewardCoins
+                    updates["lastPartyRewardClaimDate"] = today
+                    tx.set(
+                        txRef,
+                        mapOf(
+                            "userId" to uid,
+                            "counterpartyId" to "AUTO_REWARD",
+                            "roomId" to "",
+                            "type" to "REWARD_CLAIM",
+                            "coinsDelta" to partyRewardCoins,
+                            "diamondsDelta" to 0L,
+                            "amountUsd" to 0.0,
+                            "description" to "Auto Audio/Crown Seat Reward ($partyTargetMins min): +$partyRewardCoins Coins",
+                            "status" to "COMPLETED",
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    outcome = StreamMinuteOutcome(
+                        autoRewardType = "PARTY",
+                        autoRewardCoins = partyRewardCoins,
+                        message = "Auto-Reward! +$partyRewardCoins Coins credited for $partyTargetMins mins on Audio Seat!"
+                    )
+                }
+
+                tx.update(userRef, updates)
+                InternalOutcome(nextMonthly, outcome)
             }.await()
 
             // Sync progress into any active referral record where this host was referred
@@ -1242,11 +1330,11 @@ class WalletAgencyRepository(
                 val minHours = (refSnap.getLong("minMonthlyLiveHours") ?: 30L).coerceAtLeast(1L)
                 val reqMonths = (refSnap.getLong("requiredMonths") ?: 1L).coerceAtLeast(1L)
                 val minMonthlyMins = minHours * 60L
-                val completedMonths = (updatedMonthly / minMonthlyMins).coerceIn(0L, 12L)
+                val completedMonths = (txResult.nextMonthly / minMonthlyMins).coerceIn(0L, 12L)
                 val nextStatus = if (completedMonths >= reqMonths) "ELIGIBLE" else "TRACKING"
                 referralRef.update(
                     mapOf(
-                        "currentMonthLiveMinutes" to (updatedMonthly % minMonthlyMins).coerceAtMost(44640L),
+                        "currentMonthLiveMinutes" to (txResult.nextMonthly % minMonthlyMins).coerceAtMost(44640L),
                         "completedMonths" to completedMonths,
                         "status" to nextStatus,
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -1254,7 +1342,7 @@ class WalletAgencyRepository(
                 ).await()
             }
 
-            Result.success(Unit)
+            Result.success(txResult.rewardOutcome)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1273,7 +1361,11 @@ class WalletAgencyRepository(
             val uid = requireUserId()
             require(settings.rewardsEnabled) { "Rewards are currently paused by Admin." }
             val today = currentDayKey()
-            val reqMins = settings.rewardRequiredMinutes.coerceAtLeast(1L)
+            val reqMins = if (missionType == "LIVE") {
+                settings.resolvedLiveAutoRewardMinutes()
+            } else {
+                settings.rewardRequiredMinutes.coerceAtLeast(1L)
+            }
             val rewardCoins = when (missionType) {
                 "LIVE" -> settings.liveHourlyRewardCoins
                 "PARTY" -> settings.partyHourlyRewardCoins
@@ -1373,30 +1465,88 @@ class WalletAgencyRepository(
             require(currentUser.referredByUserId.isBlank()) {
                 "Referral link already applied (${currentUser.referredByStarId})."
             }
-            val cleaned = rawCodeOrLink.trim()
-                .substringAfterLast("/", rawCodeOrLink.trim())
-                .substringAfterLast("ref=", rawCodeOrLink.trim().substringAfterLast("/", rawCodeOrLink.trim()))
+            val extracted = rawCodeOrLink.trim()
+                .substringAfter("ref=", rawCodeOrLink.trim())
+                .substringAfter("code=", rawCodeOrLink.trim().substringAfter("ref=", rawCodeOrLink.trim()))
+                .substringBefore("&")
+                .substringBefore("#")
+                .substringAfterLast("/")
                 .trim()
                 .uppercase()
-            require(cleaned.length >= 3) { "Enter a valid invite code or Star ID (e.g. LS-XXXXXX)" }
-            require(!cleaned.equals(currentUser.starId.trim(), ignoreCase = true)) {
-                "You cannot use your own referral link."
+            require(extracted.length >= 3) { "Enter a valid Gold Code ID (e.g. 4829103 or GOLD-4829103)" }
+
+            val candidateCodes = buildList {
+                add(extracted)
+                val digits = extracted.filter { it.isDigit() }
+                if (digits.length >= 4 && !extracted.startsWith("GOLD-")) {
+                    add("GOLD-$digits")
+                }
+            }.distinct()
+
+            val myOwnCodes = listOf(
+                currentUser.starId.trim().uppercase(),
+                currentUser.resolvedGoldCodeId().uppercase(),
+                currentUser.goldNumericCode().uppercase()
+            ).filter { it.isNotBlank() }
+            require(candidateCodes.none { it in myOwnCodes }) {
+                "You cannot use your own Gold Code ID referral."
             }
 
-            val refMatch = db.collection("users")
-                .whereEqualTo("accountStatus", "ACTIVE")
-                .whereEqualTo("starId", cleaned)
-                .limit(1)
-                .get()
-                .await()
-                .documents
-                .firstOrNull()
-                ?: return Result.failure(IllegalArgumentException("No active host/user found for code $cleaned"))
+            var refMatch: com.google.firebase.firestore.DocumentSnapshot? = null
+            for (code in candidateCodes) {
+                refMatch = db.collection("users")
+                    .whereEqualTo("accountStatus", "ACTIVE")
+                    .whereEqualTo("goldCodeId", code)
+                    .limit(1)
+                    .get()
+                    .await()
+                    .documents
+                    .firstOrNull()
+                if (refMatch != null) break
+            }
+            if (refMatch == null) {
+                for (code in candidateCodes) {
+                    refMatch = db.collection("users")
+                        .whereEqualTo("accountStatus", "ACTIVE")
+                        .whereEqualTo("starId", code)
+                        .limit(1)
+                        .get()
+                        .await()
+                        .documents
+                        .firstOrNull()
+                    if (refMatch != null) break
+                }
+            }
+            if (refMatch == null) {
+                val activeSnap = db.collection("users")
+                    .whereEqualTo("accountStatus", "ACTIVE")
+                    .limit(500)
+                    .get()
+                    .await()
+                val digitsInput = extracted.filter { it.isDigit() }
+                refMatch = activeSnap.documents.firstOrNull { doc ->
+                    val docStar = doc.getString("starId")?.trim()?.uppercase().orEmpty()
+                    val docGold = doc.getString("goldCodeId")?.trim()?.uppercase().orEmpty()
+                        .ifBlank { com.example.data.model.generateGoldCodeIdForUid(doc.id) }
+                    val docDigits = docGold.filter { it.isDigit() }
+                    docStar in candidateCodes ||
+                        docGold in candidateCodes ||
+                        (digitsInput.length >= 4 && docDigits == digitsInput) ||
+                        doc.id.equals(rawCodeOrLink.trim(), ignoreCase = false)
+                }
+            }
 
-            val referrerUid = refMatch.getString("userId") ?: refMatch.id
+            val matchedDoc = refMatch
+                ?: return Result.failure(IllegalArgumentException("No active user found for Gold Code ID $extracted"))
+
+            val referrerUid = matchedDoc.getString("userId") ?: matchedDoc.id
             require(referrerUid != uid) { "You cannot refer yourself." }
-            val referrerName = refMatch.getString("displayName") ?: "Live Star Friend"
-            val referrerStarId = refMatch.getString("starId") ?: cleaned
+            val referrerName = matchedDoc.getString("displayName") ?: "Live Star Friend"
+            val referrerCode = matchedDoc.getString("goldCodeId")?.takeIf { it.isNotBlank() }
+                ?: com.example.data.model.generateGoldCodeIdForUid(referrerUid).ifBlank {
+                    matchedDoc.getString("starId") ?: extracted
+                }
+            val myShareCode = currentUser.resolvedGoldCodeId().ifBlank { currentUser.starId }.take(32)
 
             val existingReferral = db.collection("referrals").document(uid).get().await()
             require(!existingReferral.exists()) { "Referral already linked for your account." }
@@ -1413,7 +1563,7 @@ class WalletAgencyRepository(
                     userRef,
                     mapOf(
                         "referredByUserId" to referrerUid,
-                        "referredByStarId" to referrerStarId,
+                        "referredByStarId" to referrerCode.take(32),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1422,10 +1572,10 @@ class WalletAgencyRepository(
                     mapOf(
                         "referrerId" to referrerUid,
                         "referrerName" to referrerName.take(60),
-                        "referrerStarId" to referrerStarId.take(32),
+                        "referrerStarId" to referrerCode.take(32),
                         "referredUserId" to uid,
                         "referredUserName" to currentUser.displayName.ifBlank { "New Host" }.take(60),
-                        "referredUserStarId" to currentUser.starId.take(32),
+                        "referredUserStarId" to myShareCode,
                         "rewardUsd" to bonusUsd,
                         "requiredMonths" to reqMonths,
                         "minMonthlyLiveHours" to minHours,
@@ -1703,6 +1853,88 @@ class WalletAgencyRepository(
             }.await()
 
             Result.success(credited)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimVisitorWatchBox(roomId: String): Result<Long> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val path = "users/$uid"
+        return try {
+            val cleanRoomId = roomId.trim()
+            require(cleanRoomId.isNotBlank()) { "Room ID is required" }
+            val rewardCoins = UserProfile.VISITOR_BOX_REWARD_COINS
+            val cooldownMs = 295_000L
+            val today = currentDayKey()
+            val nowMs = System.currentTimeMillis()
+            val userRef = db.collection("users").document(uid)
+            val roomRef = db.collection("live_rooms").document(cleanRoomId)
+            val txRef = db.collection("transactions").document()
+
+            val awarded = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                require(userSnap.exists()) { "User profile not found" }
+                val roomSnap = tx.get(roomRef)
+                require(roomSnap.exists() && roomSnap.getString("status") == "LIVE") {
+                    "Live stream has ended."
+                }
+                val hostId = roomSnap.getString("hostId").orEmpty()
+                require(hostId != uid) {
+                    "40-Coin Box is for visitors joining another host's Live or Audio Room."
+                }
+
+                val prevAt = (userSnap.getLong("lastVisitorBoxClaimAtMillis") ?: 0L).coerceAtLeast(0L)
+                if (prevAt > 0L && (nowMs - prevAt) < cooldownMs) {
+                    val waitSec = ((cooldownMs - (nowMs - prevAt)) / 1000L).coerceAtLeast(1L)
+                    throw IllegalStateException("Please stay ${waitSec}s more before opening the next 40-Coin Box.")
+                }
+
+                val currentCoins = userSnap.getLong("coins") ?: 0L
+                val lastDate = userSnap.getString("lastRewardDate").orEmpty()
+                val prevToday = if (lastDate == today) (userSnap.getLong("todayTaskCoins") ?: 0L) else 0L
+                val prevWeekly = userSnap.getLong("weeklyTaskCoins") ?: 0L
+                val nextAt = maxOf(nowMs, prevAt + cooldownMs + 1_000L)
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "coins" to (currentCoins + rewardCoins),
+                        "todayTaskCoins" to (prevToday + rewardCoins),
+                        "weeklyTaskCoins" to (prevWeekly + rewardCoins),
+                        "lastRewardDate" to today,
+                        "lastVisitorBoxClaimAtMillis" to nextAt,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                val hostName = roomSnap.getString("hostName").orEmpty().ifBlank { "Host" }
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "userId" to uid,
+                        "counterpartyId" to hostId.ifBlank { "VISITOR_BOX" },
+                        "roomId" to cleanRoomId,
+                        "type" to "VISITOR_BOX_REWARD",
+                        "coinsDelta" to rewardCoins,
+                        "diamondsDelta" to 0L,
+                        "amountUsd" to 0.0,
+                        "description" to "5-Min Room Stay Box ($hostName): +$rewardCoins Coins".take(200),
+                        "status" to "COMPLETED",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                rewardCoins
+            }.await()
+
+            Result.success(awarded)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -1,10 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -92,8 +96,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -105,9 +111,14 @@ import com.example.data.model.LiveRoom
 import com.example.data.model.PlatformSettings
 import com.example.data.model.UserPrivateInfo
 import com.example.data.model.UserProfile
+import com.example.data.model.cumulativePointsForLevel
+import com.example.data.model.cumulativeXpForLevel
 import com.example.data.model.findShopItemById
+import com.example.data.model.levelTierLabel
 import com.example.data.preferences.BetaOptionsState
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.encodeBitmapForSync
+import com.example.ui.components.persistPickedPhotoForSync
 import com.example.ui.localization.AppStrings
 import com.example.ui.localization.StringsI18n
 import com.example.ui.theme.CoralPulse
@@ -115,18 +126,8 @@ import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.StarGold
-import java.io.File
-
-private fun copyPickedImageToAppStorage(context: Context, uri: Uri, prefix: String): String {
-    return runCatching {
-        val dir = File(context.filesDir, "profile_photos").apply { mkdirs() }
-        val file = File(dir, "${prefix}_${System.currentTimeMillis()}.jpg")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            file.outputStream().use { output -> input.copyTo(output) }
-        }
-        Uri.fromFile(file).toString()
-    }.getOrElse { uri.toString().take(480) }
-}
+import java.text.NumberFormat
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,6 +152,7 @@ fun ProfileSettingsScreen(
     onToggleBetaPip: (Boolean) -> Unit = {},
     onToggleBetaAutoPip: (Boolean) -> Unit = {},
     onUpdateProfile: (displayName: String, bio: String, avatarUrl: String, username: String?) -> Unit,
+    onUpdateOriginalPhoto: (photoUrl: String, alsoSetAsAvatar: Boolean) -> Unit = { _, _ -> },
     onUpdateGalleryPhotos: (List<String>) -> Unit = {},
     onUpdatePreferences: (language: String, darkMode: Boolean) -> Unit,
     onToggleOnline: (Boolean) -> Unit,
@@ -164,20 +166,44 @@ fun ProfileSettingsScreen(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var copiedGoldCode by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showPayoutDialog by remember { mutableStateOf(false) }
     var payoutDialogMethod by remember { mutableStateOf("JazzCash") }
     var showPublicPreviewSheet by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showPipDialog by remember { mutableStateOf(false) }
+    var showLevelTiersDialog by remember { mutableStateOf(false) }
     var activeGallerySlot by remember { mutableIntStateOf(-1) }
+
+    val originalPhotoUrl = currentUser.originalLivePhotoUrl.ifBlank { currentUser.avatarUrl }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val savedPath = copyPickedImageToAppStorage(context, uri, "avatar")
-            onUpdateProfile(currentUser.displayName, currentUser.bio, savedPath, null)
+            val savedPath = persistPickedPhotoForSync(context, uri, "avatar")
+            onUpdateOriginalPhoto(savedPath, true)
+        }
+    }
+
+    val cameraOriginalLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            val encoded = encodeBitmapForSync(bitmap)
+            if (encoded.isNotBlank()) {
+                onUpdateOriginalPhoto(encoded, true)
+            }
+        }
+    }
+
+    val cameraPermForPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            cameraOriginalLauncher.launch(null)
         }
     }
 
@@ -185,7 +211,7 @@ fun ProfileSettingsScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null && activeGallerySlot in 0..5) {
-            val savedPath = copyPickedImageToAppStorage(context, uri, "gallery_$activeGallerySlot")
+            val savedPath = persistPickedPhotoForSync(context, uri, "gallery_$activeGallerySlot")
             val updated = currentUser.galleryPhotos.take(6).toMutableList()
             if (activeGallerySlot < updated.size) {
                 updated[activeGallerySlot] = savedPath
@@ -258,9 +284,9 @@ fun ProfileSettingsScreen(
                                     }
                             ) {
                                 UserAvatar(
-                                    avatarUrl = currentUser.avatarUrl,
+                                    avatarUrl = originalPhotoUrl,
                                     displayName = currentUser.displayName,
-                                    size = 42.dp,
+                                    size = 44.dp,
                                     online = currentUser.online,
                                     frameId = currentUser.equippedFrameId
                                 )
@@ -340,13 +366,111 @@ fun ProfileSettingsScreen(
                                     "MALE" -> " • Man"
                                     else -> ""
                                 }
-                                Text(
-                                    text = "ID: ${currentUser.starId} • Lv. ${currentUser.effectiveLevel()}$genderTag",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = StarGold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                val displayGoldCode = currentUser.resolvedGoldCodeId().ifBlank { currentUser.starId }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 2.dp)
+                                ) {
+                                    Surface(
+                                        color = StarGold.copy(alpha = 0.18f),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .border(0.8.dp, StarGold.copy(alpha = 0.65f), RoundedCornerShape(50))
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                clipboard.setText(AnnotatedString(displayGoldCode))
+                                                copiedGoldCode = true
+                                            }
+                                            .testTag("copy_gold_code_id_button")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (copiedGoldCode) "Copied $displayGoldCode" else "Gold ID: $displayGoldCode",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 10.sp,
+                                                color = StarGold,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Filled.ContentCopy,
+                                                contentDescription = "Copy Gold Code ID",
+                                                tint = StarGold,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "Lv.${currentUser.effectiveLevel()}$genderTag",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFD6CFF0),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { showLevelTiersDialog = true }
+                                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 1.dp)
+                                ) {
+                                    Surface(
+                                        color = CyanGlow.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { showLevelTiersDialog = true }
+                                            .testTag("profile_wealth_level_badge")
+                                    ) {
+                                        Text(
+                                            text = "Wealth Lv.${currentUser.wealthLevel()}",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = CyanGlow,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        color = CoralPulse.copy(alpha = 0.18f),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { showLevelTiersDialog = true }
+                                            .testTag("profile_live_level_badge")
+                                    ) {
+                                        Text(
+                                            text = "Live Lv.${currentUser.liveLevel()}",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = CoralPulse,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        color = ElectricViolet.copy(alpha = 0.2f),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { showLevelTiersDialog = true }
+                                            .testTag("profile_level_tiers_button")
+                                    ) {
+                                        Text(
+                                            text = "Tiers",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = currentUser.bio.ifBlank { "Tap edit icon to set bio" },
                                     style = MaterialTheme.typography.bodySmall,
@@ -405,6 +529,84 @@ fun ProfileSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
+                        // Compact Original Profile Photo Row (Shown on Home, Live & Audio Room)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("original_profile_photo_strip")
+                        ) {
+                            UserAvatar(
+                                avatarUrl = originalPhotoUrl,
+                                displayName = currentUser.displayName,
+                                size = 34.dp,
+                                online = false
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Original Profile Photo",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CyanGlow
+                                )
+                                Text(
+                                    text = "Shown on Home, Live & Audio Room seats",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 9.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                color = ElectricViolet.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                    .testTag("upload_original_photo_button")
+                            ) {
+                                Text(
+                                    text = "Upload",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                            Surface(
+                                color = EmeraldLive.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                            cameraOriginalLauncher.launch(null)
+                                        } else {
+                                            cameraPermForPhotoLauncher.launch(Manifest.permission.CAMERA)
+                                        }
+                                    }
+                                    .testTag("capture_original_photo_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Filled.PhotoCamera, contentDescription = "Camera Original Photo", tint = EmeraldLive, modifier = Modifier.size(11.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Camera", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = EmeraldLive)
+                                }
+                            }
+                        }
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -459,6 +661,25 @@ fun ProfileSettingsScreen(
                                             alignment = Alignment.TopCenter,
                                             modifier = Modifier.fillMaxSize()
                                         )
+                                        Surface(
+                                            color = if (photoUrl == currentUser.originalLivePhotoUrl) EmeraldLive else Color(0xCC241547),
+                                            shape = RoundedCornerShape(4.dp),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(2.dp)
+                                                .clickable {
+                                                    onUpdateOriginalPhoto(photoUrl, true)
+                                                }
+                                                .testTag("gallery_set_original_$slotIndex")
+                                        ) {
+                                            Text(
+                                                text = if (photoUrl == currentUser.originalLivePhotoUrl) "Orig" else "Use",
+                                                fontSize = 7.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (photoUrl == currentUser.originalLivePhotoUrl) Color(0xFF042219) else Color.White,
+                                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                                            )
+                                        }
                                         Surface(
                                             color = Color(0xCC000000),
                                             shape = CircleShape,
@@ -1017,6 +1238,108 @@ fun ProfileSettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showPipDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showLevelTiersDialog) {
+        val numFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
+        val overallLv = currentUser.effectiveLevel()
+        AlertDialog(
+            onDismissRequest = { showLevelTiersDialog = false },
+            title = {
+                Text(
+                    text = "Strong Level Strength & Tiers",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = StarGold
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = "Overall: Lv.$overallLv (${levelTierLabel(overallLv)})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LinearProgressIndicator(
+                        progress = { currentUser.levelProgressFraction().coerceIn(0.03f, 1f) },
+                        color = ElectricViolet,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50))
+                    )
+                    Text(
+                        text = "XP: ${numFmt.format(currentUser.xpIntoCurrentLevel())} / ${numFmt.format(currentUser.xpStepForCurrentLevel())} • Need ${numFmt.format(currentUser.xpNeededForNextLevel())} XP for Lv.${overallLv + 1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Text(
+                        text = "Wealth Lv.${currentUser.wealthLevel()} (Gifting Sent)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CyanGlow
+                    )
+                    LinearProgressIndicator(
+                        progress = { currentUser.wealthProgressFraction().coerceIn(0.03f, 1f) },
+                        color = CyanGlow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50))
+                    )
+                    Text(
+                        text = "${numFmt.format(currentUser.wealthIntoCurrentLevel())} / ${numFmt.format(currentUser.wealthStepForCurrentLevel())} Wealth Pts",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Text(
+                        text = "Live Lv.${currentUser.liveLevel()} (Gifts Received)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CoralPulse
+                    )
+                    LinearProgressIndicator(
+                        progress = { currentUser.liveProgressFraction().coerceIn(0.03f, 1f) },
+                        color = CoralPulse,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50))
+                    )
+                    Text(
+                        text = "${numFmt.format(currentUser.liveIntoCurrentLevel())} / ${numFmt.format(currentUser.liveStepForCurrentLevel())} Live Pts",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(10.dp)
+                        ) {
+                            Text("Escalating 5-Level Difficulty", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = StarGold)
+                            Text("• Lv.1 → 5 (Normal Start): ${numFmt.format(cumulativeXpForLevel(5L))} XP (${numFmt.format(cumulativePointsForLevel(5L))} Pts)", fontSize = 11.sp)
+                            Text("• Lv.5 → 10 (Difficult Tier): ${numFmt.format(cumulativeXpForLevel(10L))} XP (${numFmt.format(cumulativePointsForLevel(10L))} Pts)", fontSize = 11.sp)
+                            Text("• Lv.10 → 15 (Hard Tier): ${numFmt.format(cumulativeXpForLevel(15L))} XP", fontSize = 11.sp)
+                            Text("• Lv.15 → 20+ (Master & Legend): Steeply higher every 5 levels", fontSize = 11.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLevelTiersDialog = false }) {
+                    Text("Close")
+                }
             }
         )
     }

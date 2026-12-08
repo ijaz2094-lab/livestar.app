@@ -168,6 +168,7 @@ class DiscoverySocialViewModel(
         roomPassword: String = "",
         privateTwoUserOnly: Boolean = false,
         roomConfig: RoomMoreOptions = RoomMoreOptions(),
+        customCoverPhotoUrl: String = "",
         onRoomCreated: (String) -> Unit
     ) {
         viewModelScope.launch {
@@ -182,7 +183,8 @@ class DiscoverySocialViewModel(
                 roomLocked = roomLocked,
                 roomPassword = roomPassword,
                 privateTwoUserOnly = privateTwoUserOnly,
-                roomConfig = roomConfig
+                roomConfig = roomConfig,
+                customCoverPhotoUrl = customCoverPhotoUrl
             )
                 .onSuccess { roomId -> onRoomCreated(roomId) }
                 .onFailure { _actionMessage.value = it.localizedMessage ?: "Failed to start live room" }
@@ -276,6 +278,18 @@ class DiscoverySocialViewModel(
                     }
                 }
                 .onFailure { _actionMessage.value = it.localizedMessage ?: "Update failed" }
+        }
+    }
+
+    fun updateOriginalPhoto(photoUrl: String, alsoSetAsAvatar: Boolean = true) {
+        viewModelScope.launch {
+            userRepo.updateOriginalPhoto(photoUrl, alsoSetAsAvatar)
+                .onSuccess {
+                    _actionMessage.value = "Original photo updated! Visible across Home, Live & Audio Rooms."
+                }
+                .onFailure {
+                    _actionMessage.value = it.localizedMessage ?: "Failed to update original photo"
+                }
         }
     }
 

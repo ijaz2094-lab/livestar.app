@@ -126,13 +126,16 @@ fun RewardCenterScreen(
     var copiedBannerMsg by remember { mutableStateOf<String?>(null) }
 
     val reqMins = settings.rewardRequiredMinutes.coerceAtLeast(1L)
+    val liveAutoMins = settings.resolvedLiveAutoRewardMinutes()
     val dailyLiveMins = currentUser.effectiveDailyLiveMinutes(todayKey)
     val dailyPartyMins = currentUser.effectiveDailyPartyMinutes(todayKey)
     val todayEarned = currentUser.effectiveTodayTaskCoins(todayKey)
     val liveClaimed = currentUser.isLiveRewardClaimedToday(todayKey)
     val partyClaimed = currentUser.isPartyRewardClaimedToday(todayKey)
     val pkClaimed = currentUser.isPkRewardClaimedToday(todayKey)
-    val inviteLink = "https://livestar.app/invite/${currentUser.starId}"
+    val goldCodeId = currentUser.resolvedGoldCodeId().ifBlank { currentUser.starId }
+    val goldNumericId = currentUser.goldNumericCode()
+    val inviteLink = "${settings.resolvedWebsiteShareUrl().trimEnd('/')}/invite/$goldCodeId"
 
     var remainingTodaySeconds by remember { mutableLongStateOf(secondsUntilMidnight()) }
     LaunchedEffect(Unit) {
@@ -447,8 +450,9 @@ fun RewardCenterScreen(
                     item {
                         val isPartyFocus = selectedRegularFilter == "Party"
                         val activeHourlyCoins = if (isPartyFocus) settings.partyHourlyRewardCoins else settings.liveHourlyRewardCoins
+                        val activeReqMins = if (isPartyFocus) reqMins else liveAutoMins
                         val activeMinsDone = if (isPartyFocus) dailyPartyMins else dailyLiveMins
-                        val minsRemaining = (reqMins - activeMinsDone).coerceAtLeast(0L)
+                        val minsRemaining = (activeReqMins - activeMinsDone).coerceAtLeast(0L)
 
                         Card(
                             colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -517,7 +521,7 @@ fun RewardCenterScreen(
                                             PinkDollarBadge(size = 16.dp)
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
-                                                text = if (minsRemaining > 0L) "${minsRemaining}m ($activeMinsDone/${reqMins}m)" else "+${numberFmt.format(activeHourlyCoins)}",
+                                                text = if (minsRemaining > 0L) "Auto in ${minsRemaining}m ($activeMinsDone/${activeReqMins}m)" else "Auto Credited +${numberFmt.format(activeHourlyCoins)}",
                                                 style = MaterialTheme.typography.labelLarge,
                                                 color = RewardInkPrimary,
                                                 fontWeight = FontWeight.ExtraBold
@@ -654,14 +658,14 @@ fun RewardCenterScreen(
                                 if (selectedRegularFilter in listOf("Daily", "Live")) {
                                     RewardMissionActionRow(
                                         icon = Icons.Filled.PlayArrow,
-                                        title = "Daily live duration >= $reqMins minutes",
-                                        progressText = "($dailyLiveMins/$reqMins)",
+                                        title = "Auto Live Room reward after ${liveAutoMins}m live",
+                                        progressText = "($dailyLiveMins/$liveAutoMins m)",
                                         rewardCoinsText = "+${numberFmt.format(settings.liveHourlyRewardCoins)}",
-                                        isReadyToClaim = dailyLiveMins >= reqMins,
+                                        isReadyToClaim = dailyLiveMins >= liveAutoMins,
                                         isClaimed = liveClaimed,
                                         testTag = "reward_live_mission_button",
                                         onClick = {
-                                            if (dailyLiveMins >= reqMins && !liveClaimed) {
+                                            if (dailyLiveMins >= liveAutoMins && !liveClaimed) {
                                                 onClaimReward("LIVE")
                                             } else if (!liveClaimed) {
                                                 onGoToLiveSetup()
@@ -673,8 +677,8 @@ fun RewardCenterScreen(
                                 if (selectedRegularFilter in listOf("Daily", "Party")) {
                                     RewardMissionActionRow(
                                         icon = Icons.Filled.Group,
-                                        title = "Daily party room duration >= $reqMins minutes",
-                                        progressText = "($dailyPartyMins/$reqMins)",
+                                        title = "Auto Audio Crown Seat reward after ${reqMins}m",
+                                        progressText = "($dailyPartyMins/$reqMins m)",
                                         rewardCoinsText = "+${numberFmt.format(settings.partyHourlyRewardCoins)}",
                                         isReadyToClaim = dailyPartyMins >= reqMins,
                                         isClaimed = partyClaimed,
@@ -757,20 +761,54 @@ fun RewardCenterScreen(
                                 }
 
                                 Surface(
-                                    color = RewardCanvasBg,
+                                    color = Color(0xFFFFF8E1),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.2.dp, StarGold.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+                                        .testTag("reward_gold_code_card")
                                 ) {
                                     Column(
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.padding(12.dp)
                                     ) {
-                                        Text(
-                                            text = "Your Invite Code: ${currentUser.starId}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = RewardPurplePrimary,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Your Gold Code ID",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = Color(0xFF7A5600),
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = goldCodeId,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = Color(0xFF281900),
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                                Text(
+                                                    text = "Number ID: $goldNumericId",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF8C6200),
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(goldCodeId))
+                                                    copiedBannerMsg = "Gold Code ID copied: $goldCodeId"
+                                                },
+                                                modifier = Modifier.testTag("copy_gold_code_button")
+                                            ) {
+                                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text("Copy ID")
+                                            }
+                                        }
                                         Text(
                                             text = inviteLink,
                                             style = MaterialTheme.typography.bodySmall,
@@ -801,10 +839,10 @@ fun RewardCenterScreen(
                                                         type = "text/plain"
                                                         putExtra(
                                                             Intent.EXTRA_TEXT,
-                                                            "Join me on Live Star & go LIVE for ${settings.referralRequiredMonths} month(s) to unlock $${settings.referralBonusUsd.toInt()} bonus! Use code ${currentUser.starId} or link: $inviteLink"
+                                                            "Join me on Live Star & go LIVE for ${settings.referralRequiredMonths} month(s) to unlock $${settings.referralBonusUsd.toInt()} bonus! Use Gold Code ID $goldCodeId (or Number $goldNumericId) when signing up, or open: $inviteLink"
                                                         )
                                                     }
-                                                    context.startActivity(Intent.createChooser(sendIntent, "Share $${settings.referralBonusUsd.toInt()} Invite Link"))
+                                                    context.startActivity(Intent.createChooser(sendIntent, "Share Gold Code ID & $${settings.referralBonusUsd.toInt()} Link"))
                                                 },
                                                 colors = ButtonDefaults.buttonColors(containerColor = RewardPurplePrimary),
                                                 modifier = Modifier
@@ -844,7 +882,7 @@ fun RewardCenterScreen(
                                     }
                                 } else if (currentUser.referredByUserId.isBlank()) {
                                     Text(
-                                        text = "Have a Friend's Referral Code or Link?",
+                                        text = "Have a Friend's Gold Code ID?",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = RewardInkPrimary,
                                         fontWeight = FontWeight.Bold
@@ -857,7 +895,7 @@ fun RewardCenterScreen(
                                         OutlinedTextField(
                                             value = referralInput,
                                             onValueChange = { referralInput = it },
-                                            label = { Text("Enter LS-XXXXXX or link") },
+                                            label = { Text("Gold Code ID (4829103 or GOLD-...)") },
                                             singleLine = true,
                                             modifier = Modifier
                                                 .weight(1f)
@@ -1030,7 +1068,7 @@ fun RewardCenterScreen(
             title = { Text("Host Reward & Referral Rules") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("• Live Room (${settings.rewardRequiredMinutes} min daily): +${numberFmt.format(settings.liveHourlyRewardCoins)} Coins")
+                    Text("• Live Room (${settings.resolvedLiveAutoRewardMinutes()} min auto daily): +${numberFmt.format(settings.liveHourlyRewardCoins)} Coins")
                     Text("• Party Room (${settings.rewardRequiredMinutes} min daily): +${numberFmt.format(settings.partyHourlyRewardCoins)} Coins")
                     Text("• PK Challenge Mission (15+ min live PK): +${numberFmt.format(settings.pkMissionRewardCoins)} Coins")
                     Text("• Invite Referral Link: Share your link! When a referred host streams LIVE for ${settings.referralRequiredMonths} month(s) (${settings.referralMinLiveHoursPerMonth}h+/month), earn $${settings.referralBonusUsd.toInt()} USD Host Earnings!")

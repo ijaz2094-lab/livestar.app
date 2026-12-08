@@ -11,6 +11,7 @@ import com.example.data.model.FollowRelation
 import com.example.data.model.ReportTicket
 import com.example.data.model.UserPrivateInfo
 import com.example.data.model.UserProfile
+import com.example.data.model.generateGoldCodeIdForUid
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -52,11 +53,12 @@ class UserSocialRepository(
             path = userRef.path
             val snap = userRef.get().await()
             if (!snap.exists()) {
-                val starCode = "LS-" + uid.take(6).uppercase()
+                val goldCode = generateGoldCodeIdForUid(uid)
                 val displayName = (user.displayName?.takeIf { it.isNotBlank() } ?: "Star Host").take(60)
                 val profilePayload = mapOf(
                     "userId" to uid,
-                    "starId" to starCode,
+                    "starId" to goldCode,
+                    "goldCodeId" to goldCode,
                     "displayName" to displayName,
                     "username" to "",
                     "gender" to "",
@@ -80,7 +82,10 @@ class UserSocialRepository(
                     "totalGiftsReceived" to 0L,
                     "preferredLanguage" to "en",
                     "darkModeEnabled" to true,
+                    "wealthPoints" to 0L,
+                    "livePoints" to 0L,
                     "nameChangeCount" to 0L,
+                    "lastVisitorBoxClaimAtMillis" to 0L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -97,12 +102,14 @@ class UserSocialRepository(
                     batch.set(privateRef, privatePayload)
                 }.await()
             } else {
-                userRef.update(
-                    mapOf(
-                        "online" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val updates = mutableMapOf<String, Any>(
+                    "online" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (snap.getString("goldCodeId").isNullOrBlank()) {
+                    updates["goldCodeId"] = generateGoldCodeIdForUid(uid)
+                }
+                userRef.update(updates).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -215,9 +222,10 @@ class UserSocialRepository(
                 }
 
                 val nameChanged = (cleanName != currentDisplay) || (cleanUsername != currentUsername)
+                val cleanAvatar = avatarUrl.trim().take(74_000)
                 val updates = hashMapOf<String, Any>(
                     "bio" to bio.trim().take(300),
-                    "avatarUrl" to avatarUrl.trim().take(500),
+                    "avatarUrl" to cleanAvatar,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
 
@@ -268,6 +276,9 @@ class UserSocialRepository(
                     nextChangeCount = nextCount
                 )
             }.await()
+            if (avatarUrl.isNotBlank()) {
+                syncHostPhotoToActiveRooms(uid, avatarUrl.trim().take(74_000), updateCover = false)
+            }
             Result.success(outcome)
         } catch (e: CancellationException) {
             throw e
@@ -277,12 +288,61 @@ class UserSocialRepository(
         }
     }
 
+    suspend fun updateOriginalPhoto(photoUrl: String, alsoSetAsAvatar: Boolean = true): Result<Unit> {
+        var path = "users/unknown"
+        return try {
+            val uid = requireUserId()
+            val cleanPhoto = photoUrl.trim().take(74_000)
+            require(cleanPhoto.isNotEmpty()) { "Select or capture an original photo first" }
+            val userRef = db.collection("users").document(uid)
+            path = userRef.path
+            val updates = mutableMapOf<String, Any>(
+                "originalLivePhotoUrl" to cleanPhoto,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (alsoSetAsAvatar) {
+                updates["avatarUrl"] = cleanPhoto
+            }
+            userRef.update(updates).await()
+            syncHostPhotoToActiveRooms(uid, cleanPhoto, updateCover = true)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun syncHostPhotoToActiveRooms(uid: String, photoUrl: String, updateCover: Boolean) {
+        runCatching {
+            val liveSnap = db.collection("live_rooms")
+                .whereEqualTo("hostId", uid)
+                .get()
+                .await()
+            val activeDocs = liveSnap.documents.filter { it.getString("status") == "LIVE" }
+            if (activeDocs.isEmpty()) return
+            db.runBatch { batch ->
+                activeDocs.forEach { doc ->
+                    val roomUpdates = mutableMapOf<String, Any>(
+                        "hostAvatarUrl" to photoUrl,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (updateCover) {
+                        roomUpdates["hostCoverPhotoUrl"] = photoUrl
+                    }
+                    batch.update(doc.reference, roomUpdates)
+                }
+            }.await()
+        }
+    }
+
     suspend fun updateGalleryPhotos(photos: List<String>): Result<Unit> {
         var path = "users/unknown"
         return try {
             val uid = requireUserId()
             val cleaned = photos
-                .map { it.trim().take(500) }
+                .map { it.trim().take(74_000) }
                 .filter { it.isNotEmpty() }
                 .take(6)
             val userRef = db.collection("users").document(uid)
@@ -445,9 +505,9 @@ class UserSocialRepository(
             require(cleanDisplay.length >= 2) { "Full name is required" }
             val cleanCity = cityCountry.trim().take(100)
             val cleanBio = bio.trim().take(300)
-            val cleanOriginalPhoto = originalLivePhotoUrl.trim().take(500)
+            val cleanOriginalPhoto = originalLivePhotoUrl.trim().take(74_000)
             require(cleanOriginalPhoto.isNotBlank()) { "Add your Original Live Photo" }
-            val cleanFaceUri = faceSelfieUri.trim().take(500)
+            val cleanFaceUri = faceSelfieUri.trim().take(74_000)
             require(cleanFaceUri.isNotBlank()) { "Complete live Face Verification selfie first" }
             val effectivePhone = verifiedPhoneNumber.trim().take(24)
 
@@ -689,8 +749,8 @@ class UserSocialRepository(
                                 recipient.userId to recipientName
                             ),
                             "participantAvatars" to mapOf(
-                                uid to sender.avatarUrl.take(500),
-                                recipient.userId to recipient.avatarUrl.take(500)
+                                uid to sender.originalLivePhotoUrl.ifBlank { sender.avatarUrl }.take(74_000),
+                                recipient.userId to recipient.originalLivePhotoUrl.ifBlank { recipient.avatarUrl }.take(74_000)
                             ),
                             "lastMessage" to preview,
                             "lastSenderId" to uid,
@@ -713,8 +773,8 @@ class UserSocialRepository(
                                 recipient.userId to recipientName
                             ),
                             "participantAvatars" to mapOf(
-                                uid to sender.avatarUrl.take(500),
-                                recipient.userId to recipient.avatarUrl.take(500)
+                                uid to sender.originalLivePhotoUrl.ifBlank { sender.avatarUrl }.take(74_000),
+                                recipient.userId to recipient.originalLivePhotoUrl.ifBlank { recipient.avatarUrl }.take(74_000)
                             ),
                             "lastMessage" to preview,
                             "lastSenderId" to uid,

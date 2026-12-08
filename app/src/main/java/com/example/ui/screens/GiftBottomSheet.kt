@@ -86,12 +86,15 @@ import com.example.data.model.LuckyPlayResult
 import com.example.data.model.PlatformSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.VirtualGift
+import com.example.data.model.levelTierLabel
 import com.example.ui.components.GiftBadge
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.CoralPulse
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.EmeraldLive
+import com.example.ui.theme.OutfitDisplayFamily
+import com.example.ui.theme.PlusJakartaBodyFamily
 import com.example.ui.theme.StarGold
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -147,6 +150,12 @@ fun RoomGiftMarqueeAndTasksStrip(
     settings: PlatformSettings,
     onOpenGallery: () -> Unit,
     onOpenLuckyTasks: () -> Unit,
+    showVisitorBox: Boolean = false,
+    visitorBoxElapsedSeconds: Long = 0L,
+    visitorBoxWaitSeconds: Long = UserProfile.VISITOR_BOX_WAIT_SECONDS,
+    visitorBoxRewardCoins: Long = UserProfile.VISITOR_BOX_REWARD_COINS,
+    visitorBoxClaiming: Boolean = false,
+    onVisitorBoxClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val formatter = remember { NumberFormat.getIntegerInstance(Locale.US) }
@@ -166,71 +175,93 @@ fun RoomGiftMarqueeAndTasksStrip(
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        // 1. Live Marquee Ticker
-        Surface(
-            shape = RoundedCornerShape(50),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(0.8.dp, StarGold.copy(alpha = 0.5f), RoundedCornerShape(50))
+        // 1. Live Marquee Ticker + Top 40-Coin 5-Minute Visitor Treasure Box
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                shape = RoundedCornerShape(50),
                 modifier = Modifier
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color(0xFF4B1B88),
-                                Color(0xFF9C257A),
-                                Color(0xFFD9643A)
+                    .weight(1f)
+                    .border(0.8.dp, StarGold.copy(alpha = 0.5f), RoundedCornerShape(50))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color(0xFF4B1B88),
+                                    Color(0xFF9C257A),
+                                    Color(0xFFD9643A)
+                                )
                             )
                         )
+                        .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                ) {
+                    UserAvatar(
+                        avatarUrl = latestGift?.senderAvatarUrl ?: room.hostAvatarUrl,
+                        displayName = latestGift?.senderName ?: room.hostName,
+                        size = 16.dp
                     )
-                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
-            ) {
-                UserAvatar(
-                    avatarUrl = latestGift?.senderAvatarUrl ?: room.hostAvatarUrl,
-                    displayName = latestGift?.senderName ?: room.hostName,
-                    size = 16.dp
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = if (latestGift != null) {
-                        val returnPart = if (latestGift.luckyReturnCoins > 0L) {
-                            " • Lucky +${formatter.format(latestGift.luckyReturnCoins)}!"
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (latestGift != null) {
+                            val isBagMarquee = latestGift.luckyMultiplierLabel.equals("BAG BACK-GIFT", ignoreCase = true) ||
+                                latestGift.text.contains("Bag Vault Drop", ignoreCase = true)
+                            val returnPart = if (latestGift.luckyReturnCoins > 0L) {
+                                " • ⚡ Lucky +${formatter.format(latestGift.luckyReturnCoins)}!"
+                            } else {
+                                ""
+                            }
+                            val backPart = if (latestGift.backGiftName.isNotBlank()) {
+                                " • 🎁 +1 ${latestGift.backGiftName}"
+                            } else {
+                                ""
+                            }
+                            if (isBagMarquee) {
+                                "✦ ${latestGift.senderName} unleashed ${latestGift.giftName} from Bag Vault ✨$backPart"
+                            } else {
+                                "✦ ${latestGift.senderName} showered ${latestGift.giftName} (+${formatter.format(latestGift.giftCoins)})$returnPart$backPart"
+                            }
                         } else {
-                            ""
+                            "✦ ${room.hostName} • Starlight Gifts, Lucky Play & Bag Vault Live ✨"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.5.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (latestGift?.luckyReturnCoins ?: 0L > 0L) {
+                        Surface(
+                            color = StarGold,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text(
+                                text = latestGift?.luckyMultiplierLabel?.ifBlank { "LUCKY" } ?: "LUCKY",
+                                color = Color(0xFF201000),
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
                         }
-                        val backPart = if (latestGift.backGiftName.isNotBlank()) {
-                            " + Back Gift ${latestGift.backGiftName}!"
-                        } else {
-                            ""
-                        }
-                        "${latestGift.senderName} sent ${latestGift.giftName} (+${formatter.format(latestGift.giftCoins)})$returnPart$backPart"
-                    } else {
-                        "${room.hostName} • Lucky Play & Back-Gift Bonus Live!"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.5.sp,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (latestGift?.luckyReturnCoins ?: 0L > 0L) {
-                    Surface(
-                        color = StarGold,
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = latestGift?.luckyMultiplierLabel?.ifBlank { "LUCKY" } ?: "LUCKY",
-                            color = Color(0xFF201000),
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
                     }
                 }
+            }
+
+            if (showVisitorBox) {
+                VisitorRewardBoxPill(
+                    elapsedSeconds = visitorBoxElapsedSeconds,
+                    totalWaitSeconds = visitorBoxWaitSeconds,
+                    rewardCoins = visitorBoxRewardCoins,
+                    isClaiming = visitorBoxClaiming,
+                    onClick = onVisitorBoxClick
+                )
             }
         }
 
@@ -387,6 +418,85 @@ fun RoomGiftMarqueeAndTasksStrip(
     }
 }
 
+@Composable
+fun VisitorRewardBoxPill(
+    elapsedSeconds: Long,
+    totalWaitSeconds: Long = UserProfile.VISITOR_BOX_WAIT_SECONDS,
+    rewardCoins: Long = UserProfile.VISITOR_BOX_REWARD_COINS,
+    isClaiming: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val safeTarget = totalWaitSeconds.coerceAtLeast(1L)
+    val clampedElapsed = elapsedSeconds.coerceIn(0L, safeTarget)
+    val remaining = (safeTarget - clampedElapsed).coerceAtLeast(0L)
+    val isReady = remaining == 0L
+    val mins = remaining / 60L
+    val secs = remaining % 60L
+    val timerText = String.format(Locale.US, "%02d:%02d", mins, secs)
+
+    Surface(
+        color = Color.Transparent,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+            .border(
+                width = if (isReady) 1.3.dp else 0.9.dp,
+                color = if (isReady) StarGold else Color(0xFFFF8F40).copy(alpha = 0.75f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !isClaiming, onClick = onClick)
+            .testTag("visitor_reward_box_button")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .background(
+                    Brush.horizontalGradient(
+                        if (isReady) {
+                            listOf(Color(0xFFE09F1F), Color(0xFFB33978))
+                        } else {
+                            listOf(Color(0xFF3E155C), Color(0xFF6B1E47))
+                        }
+                    )
+                )
+                .padding(horizontal = 6.dp, vertical = 2.5.dp)
+        ) {
+            if (isClaiming) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 1.6.dp,
+                    modifier = Modifier.size(13.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.CardGiftcard,
+                    contentDescription = "40 Coin Visitor Box",
+                    tint = if (isReady) Color.White else StarGold,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(3.dp))
+            Column {
+                Text(
+                    text = if (isReady) "OPEN +$rewardCoins" else "${rewardCoins}c Box",
+                    color = if (isReady) Color.White else StarGold,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (isReady) "Tap Reward!" else timerText,
+                    color = if (isReady) Color(0xFFFFF8DC) else Color.White,
+                    fontSize = 7.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LuckyGiftBottomSheet(
@@ -419,71 +529,73 @@ fun LuckyGiftBottomSheet(
         }.ifEmpty { listOf("Gift") }
     }
 
-    val recipients = remember(room, seats, extraRecipient, activeUsers) {
+    val recipients = remember(room, seats, extraRecipient, activeUsers, currentUser.userId) {
         fun frameFor(uid: String, fallback: String = ""): String =
             activeUsers.firstOrNull { it.userId == uid }?.equippedFrameId ?: fallback
+        fun photoFor(uid: String, fallback: String = ""): String =
+            activeUsers.firstOrNull { it.userId == uid }?.let { it.originalLivePhotoUrl.ifBlank { it.avatarUrl } } ?: fallback
 
         buildList {
             if (room != null) {
-                add(
-                    GiftRecipientTarget(
-                        userId = room.hostId,
-                        displayName = room.hostName.ifBlank { "Host" },
-                        avatarUrl = room.hostAvatarUrl,
-                        isHost = true,
-                        pkSide = "LEFT",
-                        frameId = frameFor(room.hostId)
+                if (room.hostId.isNotBlank() && room.hostId != currentUser.userId) {
+                    add(
+                        GiftRecipientTarget(
+                            userId = room.hostId,
+                            displayName = room.hostName.ifBlank { "Host" },
+                            avatarUrl = photoFor(room.hostId, room.hostCoverPhotoUrl.ifBlank { room.hostAvatarUrl }),
+                            isHost = true,
+                            pkSide = "LEFT",
+                            frameId = frameFor(room.hostId)
+                        )
                     )
-                )
-                if (room.pkActive && room.pkOpponentId.isNotBlank() && room.pkOpponentId != room.hostId) {
+                }
+                if (room.pkActive && room.pkOpponentId.isNotBlank() &&
+                    room.pkOpponentId != room.hostId && room.pkOpponentId != currentUser.userId
+                ) {
                     add(
                         GiftRecipientTarget(
                             userId = room.pkOpponentId,
                             displayName = room.pkOpponentName.ifBlank { "Challenger" },
-                            avatarUrl = room.pkOpponentAvatarUrl,
+                            avatarUrl = photoFor(room.pkOpponentId, room.pkOpponentAvatarUrl),
                             isHost = false,
                             pkSide = "RIGHT",
                             frameId = frameFor(room.pkOpponentId)
                         )
                     )
                 }
-                seats.filter { it.seatStatus == "OCCUPIED" && it.guestId.isNotBlank() && it.guestId != room.hostId }
-                    .forEach { seat ->
-                        if (none { it.userId == seat.guestId }) {
-                            add(
-                                GiftRecipientTarget(
-                                    userId = seat.guestId,
-                                    displayName = seat.guestName.ifBlank { "Guest ${seat.seatIndex + 1}" },
-                                    avatarUrl = seat.guestAvatarUrl,
-                                    isHost = false,
-                                    pkSide = "LEFT",
-                                    frameId = frameFor(seat.guestId)
-                                )
+                seats.filter {
+                    it.seatStatus == "OCCUPIED" &&
+                        it.guestId.isNotBlank() &&
+                        it.guestId != room.hostId &&
+                        it.guestId != currentUser.userId
+                }.forEach { seat ->
+                    if (none { it.userId == seat.guestId }) {
+                        add(
+                            GiftRecipientTarget(
+                                userId = seat.guestId,
+                                displayName = seat.guestName.ifBlank { "Guest ${seat.seatIndex + 1}" },
+                                avatarUrl = photoFor(seat.guestId, seat.guestAvatarUrl),
+                                isHost = false,
+                                pkSide = "LEFT",
+                                frameId = frameFor(seat.guestId)
                             )
-                        }
+                        )
                     }
+                }
             }
-            if (extraRecipient != null && extraRecipient.userId.isNotBlank() && none { it.userId == extraRecipient.userId }) {
+            if (extraRecipient != null &&
+                extraRecipient.userId.isNotBlank() &&
+                extraRecipient.userId != currentUser.userId &&
+                none { it.userId == extraRecipient.userId }
+            ) {
                 add(
                     GiftRecipientTarget(
                         userId = extraRecipient.userId,
                         displayName = extraRecipient.displayName.ifBlank { "User" },
-                        avatarUrl = extraRecipient.avatarUrl,
+                        avatarUrl = photoFor(extraRecipient.userId, extraRecipient.originalLivePhotoUrl.ifBlank { extraRecipient.avatarUrl }),
                         isHost = room?.hostId == extraRecipient.userId,
                         pkSide = "LEFT",
                         frameId = frameFor(extraRecipient.userId, extraRecipient.equippedFrameId)
-                    )
-                )
-            }
-            if (isEmpty()) {
-                add(
-                    GiftRecipientTarget(
-                        userId = currentUser.userId,
-                        displayName = currentUser.displayName.ifBlank { "User" },
-                        avatarUrl = currentUser.avatarUrl,
-                        isHost = false,
-                        pkSide = "LEFT",
-                        frameId = currentUser.equippedFrameId
                     )
                 )
             }
@@ -498,7 +610,7 @@ fun LuckyGiftBottomSheet(
                 recipients.firstOrNull { it.pkSide == "RIGHT" } ?: recipients.firstOrNull()
             else -> recipients.firstOrNull()
         }
-        mutableStateOf(defaultTarget?.userId ?: room?.hostId ?: currentUser.userId)
+        mutableStateOf(defaultTarget?.userId.orEmpty())
     }
     var selectedTab by remember(initialTab, enabledCategories) {
         val resolved = when {
@@ -539,7 +651,8 @@ fun LuckyGiftBottomSheet(
     }
     var selectedQty by remember { mutableLongStateOf(1L) }
 
-    val selectedRecipient = recipients.firstOrNull { it.userId == selectedRecipientId } ?: recipients.first()
+    val selectedRecipient = recipients.firstOrNull { it.userId == selectedRecipientId } ?: recipients.firstOrNull()
+    val hasValidRecipient = selectedRecipient != null && selectedRecipient.userId != currentUser.userId
     val hostSharePct = remember(selectedGift) {
         val g = selectedGift ?: return@remember 80
         ((g.diamondValue * 100L) / g.coinPrice.coerceAtLeast(1L)).coerceIn(1L, 100L)
@@ -560,42 +673,57 @@ fun LuckyGiftBottomSheet(
                 .padding(top = 5.dp, bottom = 8.dp)
                 .testTag("lucky_gift_bottom_sheet")
         ) {
-            // 1. Notice Pill
+            // 1. Modern Glowing Notice Pill
+            val noticeGiftTitle = if (selectedTab == "Bag") {
+                selectedBagEntry?.first?.name ?: "Back-Gift Vault"
+            } else {
+                selectedGift?.name ?: "Lucky Play"
+            }
+            val noticeIsLucky = selectedTab == "Lucky Play" ||
+                selectedGift?.let { it.luckyReturnEnabled || it.category == "Lucky" || it.category == "Lucky Play" } == true
+            val noticeAccent = when {
+                selectedTab == "Bag" -> EmeraldLive
+                noticeIsLucky -> StarGold
+                else -> CyanGlow
+            }
             Surface(
-                color = Color(0xFF232232),
-                shape = RoundedCornerShape(8.dp),
+                color = Color.Transparent,
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
+                    .border(0.9.dp, noticeAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                noticeAccent.copy(alpha = 0.16f),
+                                Color(0xFF221E36)
+                            )
+                        )
+                    )
                     .clickable(onClick = onOpenLuckyTasks)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
-                    val giftTitle = if (selectedTab == "Bag") {
-                        selectedBagEntry?.first?.name ?: "Back-Gift Bag"
-                    } else {
-                        selectedGift?.name ?: "Lucky Gift"
-                    }
-                    val isLucky = selectedTab == "Lucky Play" ||
-                        selectedGift?.let { it.luckyReturnEnabled || it.category == "Lucky" || it.category == "Lucky Play" } == true
+                    val backGiftNote = if (settings.luckyBackGiftEnabled) " + Vault Back-Gift ✨" else "!"
                     val notice = when {
                         selectedTab == "Bag" ->
-                            "【$giftTitle】 Send Back-Gifts FREE from Bag (0 coins)!"
-                        isLucky && settings.luckyPlayEnabled -> {
-                            val backGiftNote = if (settings.luckyBackGiftEnabled) " + Back-Gift Award!" else "!"
-                            "【$giftTitle】 Win up to ${settings.luckyMaxMultiplier}x Lucky Coins$backGiftNote"
-                        }
+                            "✦ 【$noticeGiftTitle】 Unleash treasured Back-Gifts FREE (0 Coins) ✨"
+                        noticeIsLucky && settings.luckyPlayEnabled ->
+                            "✦ 【$noticeGiftTitle】 Win up to ${settings.luckyMaxMultiplier}x Fortune Coins$backGiftNote"
                         else ->
-                            "【$giftTitle】 Host receives $hostSharePct% of the earning"
+                            "✦ 【$noticeGiftTitle】 Stage Tribute • Host earns $hostSharePct% Starlight"
                     }
                     Text(
                         text = notice,
-                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = PlusJakartaBodyFamily,
                         fontSize = 9.5.sp,
-                        color = Color(0xFFDCD8EE),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFEEE9FF),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -603,80 +731,100 @@ fun LuckyGiftBottomSheet(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Details",
-                        tint = Color(0xFFA09BB8),
-                        modifier = Modifier.size(13.dp)
+                        tint = noticeAccent,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // 2. Send Recipient Avatars Row
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
-            ) {
-                Text(
-                    text = "Send",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFC8C4DC),
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(recipients, key = { it.userId }) { target ->
-                        val isSelected = target.userId == selectedRecipient.userId
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { selectedRecipientId = target.userId }
-                                .padding(horizontal = 2.dp, vertical = 1.dp)
-                                .testTag("gift_recipient_${target.userId}")
-                        ) {
-                            Box {
-                                UserAvatar(
-                                    avatarUrl = target.avatarUrl,
-                                    displayName = target.displayName,
-                                    size = 26.dp,
-                                    frameId = target.frameId,
-                                    modifier = Modifier.border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) StarGold else Color.White.copy(alpha = 0.2f),
-                                        shape = CircleShape
-                                    )
-                                )
-                                if (target.isHost) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .align(Alignment.BottomEnd)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF5D54F8))
-                                            .border(1.dp, Color(0xFF161622), CircleShape)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Home,
-                                            contentDescription = "Host",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(7.dp)
+            // 2. Send Recipient Avatars Row (No self-gifting allowed)
+            if (recipients.isEmpty()) {
+                Surface(
+                    color = CoralPulse.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp)
+                        .testTag("no_self_gifting_notice")
+                ) {
+                    Text(
+                        text = "Self-gifting disabled — invite a guest or start PK to send gifts",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = StarGold,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp)
+                ) {
+                    Text(
+                        text = "Send",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFC8C4DC),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(recipients, key = { it.userId }) { target ->
+                            val isSelected = target.userId == selectedRecipient?.userId
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { selectedRecipientId = target.userId }
+                                    .padding(horizontal = 2.dp, vertical = 1.dp)
+                                    .testTag("gift_recipient_${target.userId}")
+                            ) {
+                                Box {
+                                    UserAvatar(
+                                        avatarUrl = target.avatarUrl,
+                                        displayName = target.displayName,
+                                        size = 26.dp,
+                                        frameId = target.frameId,
+                                        modifier = Modifier.border(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) StarGold else Color.White.copy(alpha = 0.2f),
+                                            shape = CircleShape
                                         )
+                                    )
+                                    if (target.isHost) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .align(Alignment.BottomEnd)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF5D54F8))
+                                                .border(1.dp, Color(0xFF161622), CircleShape)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Home,
+                                                contentDescription = "Host",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(7.dp)
+                                            )
+                                        }
                                     }
                                 }
+                                Text(
+                                    text = target.displayName,
+                                    color = if (isSelected) StarGold else Color(0xFFB5B0CC),
+                                    fontSize = 8.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(40.dp),
+                                    textAlign = TextAlign.Center
+                                )
                             }
-                            Text(
-                                text = target.displayName,
-                                color = if (isSelected) StarGold else Color(0xFFB5B0CC),
-                                fontSize = 8.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.width(40.dp),
-                                textAlign = TextAlign.Center
-                            )
                         }
                     }
                 }
@@ -897,8 +1045,9 @@ fun LuckyGiftBottomSheet(
             // 4. Level / XP Bar + Daily Lucky Bonus Card
             val currentLv = currentUser.effectiveLevel()
             val xpInto = currentUser.xpIntoCurrentLevel()
+            val xpStep = currentUser.xpStepForCurrentLevel()
             val xpNeeded = currentUser.xpNeededForNextLevel()
-            val xpFrac = (xpInto / 1000f).coerceIn(0.03f, 1f)
+            val xpFrac = currentUser.levelProgressFraction().coerceIn(0.03f, 1f)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -947,16 +1096,21 @@ fun LuckyGiftBottomSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "+${currentUser.xpPoints} XP",
+                            text = "${formatter.format(xpInto)}/${formatter.format(xpStep)} XP • ${levelTierLabel(currentLv)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFD2CEEA),
-                            fontSize = 8.5.sp
+                            fontSize = 8.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "XP Needed: ${formatter.format(xpNeeded)}",
+                            text = "Need ${formatter.format(xpNeeded)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFD2CEEA),
-                            fontSize = 8.5.sp
+                            color = StarGold,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -1109,27 +1263,29 @@ fun LuckyGiftBottomSheet(
                         }
 
                         val isSendingFromBag = selectedTab == "Bag"
-                        val sendEnabled = if (isSendingFromBag) selectedBagEntry != null else selectedGift != null
+                        val sendEnabled = hasValidRecipient &&
+                            (if (isSendingFromBag) selectedBagEntry != null else selectedGift != null)
                         Button(
                             onClick = {
+                                val target = selectedRecipient ?: return@Button
                                 if (isSendingFromBag) {
                                     val (bagGift, availableCount) = selectedBagEntry ?: return@Button
                                     onSendGift(
                                         bagGift,
-                                        selectedRecipient.pkSide,
+                                        target.pkSide,
                                         minOf(selectedQty, availableCount).coerceAtLeast(1L),
-                                        selectedRecipient.userId,
-                                        selectedRecipient.displayName,
+                                        target.userId,
+                                        target.displayName,
                                         true
                                     )
                                 } else {
                                     val giftToSend = selectedGift ?: return@Button
                                     onSendGift(
                                         giftToSend,
-                                        selectedRecipient.pkSide,
+                                        target.pkSide,
                                         selectedQty,
-                                        selectedRecipient.userId,
-                                        selectedRecipient.displayName,
+                                        target.userId,
+                                        target.displayName,
                                         false
                                     )
                                 }
@@ -1157,15 +1313,15 @@ fun LuckyGiftBottomSheet(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // 6. Content Grid OR Back-Gift Bag & Auto-Recorded Lucky Spin History
+            // 6. Content Grid OR Modern Royal Back-Gift Vault & Lucky Chronicle
             if (selectedTab == "Bag") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 128.dp, max = 165.dp)
+                        .heightIn(min = 136.dp, max = 180.dp)
                         .padding(horizontal = 8.dp)
                 ) {
-                    // Section 1: Won Back-Gifts Inventory (Send Free)
+                    // Section 1: Royal Back-Gift Vault (Send Free)
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -1173,33 +1329,75 @@ fun LuckyGiftBottomSheet(
                             .fillMaxWidth()
                             .padding(bottom = 6.dp)
                     ) {
-                        Text(
-                            text = "Won Back-Gifts (Send Free)",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = EmeraldLive,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = "$totalBagCount in Bag",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = StarGold,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Backpack,
+                                contentDescription = null,
+                                tint = EmeraldLive,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Royal Back-Gift Vault",
+                                fontFamily = OutfitDisplayFamily,
+                                fontSize = 12.sp,
+                                color = EmeraldLive,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(
+                            color = StarGold.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.border(0.8.dp, StarGold.copy(alpha = 0.45f), RoundedCornerShape(50))
+                        ) {
+                            Text(
+                                text = "$totalBagCount Vaulted",
+                                fontFamily = PlusJakartaBodyFamily,
+                                fontSize = 9.5.sp,
+                                color = StarGold,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
                     }
+
                     if (bagGiftEntries.isEmpty()) {
                         Surface(
-                            color = Color(0xFF212032),
-                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp)
+                                .border(
+                                    1.dp,
+                                    Brush.horizontalGradient(listOf(EmeraldLive.copy(alpha = 0.4f), StarGold.copy(alpha = 0.4f))),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.horizontalGradient(listOf(Color(0xFF172C2A), Color(0xFF231F36)))
+                                )
                         ) {
-                            Text(
-                                text = "Play in Lucky Play or Lucky tab to win Back-Gifts stored here for free sending!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFB4AFCE),
-                                modifier = Modifier.padding(10.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = StarGold,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Spin Lucky Play gifts to unlock treasured Back-Gifts here and unleash them FREE on stage!",
+                                    fontFamily = PlusJakartaBodyFamily,
+                                    fontSize = 10.sp,
+                                    lineHeight = 13.5.sp,
+                                    color = Color(0xFFD5D0EE),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     } else {
                         LazyRow(
@@ -1212,16 +1410,31 @@ fun LuckyGiftBottomSheet(
                             items(bagGiftEntries, key = { it.first.id }) { (gift, count) ->
                                 val isBagSelected = selectedBagEntry?.first?.id == gift.id
                                 Surface(
-                                    color = if (isBagSelected) Color(0xFF263E38) else Color(0xFF212032),
-                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color.Transparent,
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier
-                                        .width(108.dp)
+                                        .width(114.dp)
                                         .border(
-                                            1.5.dp,
-                                            if (isBagSelected) EmeraldLive else StarGold.copy(alpha = 0.35f),
-                                            RoundedCornerShape(14.dp)
+                                            width = if (isBagSelected) 1.6.dp else 1.dp,
+                                            brush = Brush.linearGradient(
+                                                if (isBagSelected) {
+                                                    listOf(EmeraldLive, CyanGlow, StarGold)
+                                                } else {
+                                                    listOf(StarGold.copy(alpha = 0.35f), ElectricViolet.copy(alpha = 0.35f))
+                                                }
+                                            ),
+                                            shape = RoundedCornerShape(16.dp)
                                         )
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            Brush.verticalGradient(
+                                                if (isBagSelected) {
+                                                    listOf(Color(0xFF18453C), Color(0xFF1A2838))
+                                                } else {
+                                                    listOf(Color(0xFF232138), Color(0xFF1A1829))
+                                                }
+                                            )
+                                        )
                                         .clickable { selectedBagGiftId = gift.id }
                                         .testTag("bag_gift_${gift.id}")
                                 ) {
@@ -1235,42 +1448,61 @@ fun LuckyGiftBottomSheet(
                                         ) {
                                             Surface(
                                                 color = EmeraldLive,
-                                                shape = RoundedCornerShape(5.dp)
+                                                shape = RoundedCornerShape(50)
                                             ) {
                                                 Text(
                                                     text = "FREE",
+                                                    fontFamily = PlusJakartaBodyFamily,
                                                     color = Color(0xFF042219),
                                                     fontSize = 8.sp,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                                 )
                                             }
                                             Surface(
                                                 color = StarGold,
-                                                shape = RoundedCornerShape(5.dp)
+                                                shape = RoundedCornerShape(50)
                                             ) {
                                                 Text(
-                                                    text = "x$count",
+                                                    text = "×$count",
+                                                    fontFamily = OutfitDisplayFamily,
                                                     color = Color(0xFF241300),
                                                     fontSize = 9.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                                 )
                                             }
                                         }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        GiftBadge(iconKey = gift.iconKey, size = 40.dp)
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    Brush.radialGradient(
+                                                        listOf(
+                                                            (if (isBagSelected) EmeraldLive else StarGold).copy(alpha = 0.28f),
+                                                            Color.Transparent
+                                                        )
+                                                    )
+                                                )
+                                        ) {
+                                            GiftBadge(iconKey = gift.iconKey, size = 38.dp)
+                                        }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
                                             text = gift.name,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            fontFamily = OutfitDisplayFamily,
+                                            fontSize = 11.5.sp,
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "Send Free",
+                                            text = "Unleash Free ✨",
+                                            fontFamily = PlusJakartaBodyFamily,
                                             color = EmeraldLive,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold
@@ -1281,7 +1513,7 @@ fun LuckyGiftBottomSheet(
                         }
                     }
 
-                    // Section 2: Auto-Recorded Lucky Play & Awards
+                    // Section 2: Modern Lucky Play & Vault Chronicle
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -1290,15 +1522,18 @@ fun LuckyGiftBottomSheet(
                             .padding(bottom = 6.dp)
                     ) {
                         Text(
-                            text = "Auto-Recorded Lucky Play & Awards",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "Lucky Play & Vault Chronicle",
+                            fontFamily = OutfitDisplayFamily,
+                            fontSize = 11.5.sp,
                             color = StarGold,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${luckyPlays.size} logs • ${currentUser.unlockedGiftIds.size} lit",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CyanGlow
+                            text = "${luckyPlays.size} spins • ${currentUser.unlockedGiftIds.size} lit",
+                            fontFamily = PlusJakartaBodyFamily,
+                            fontSize = 9.5.sp,
+                            color = CyanGlow,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     if (luckyPlays.isEmpty()) {
@@ -1309,26 +1544,43 @@ fun LuckyGiftBottomSheet(
                                 .weight(1f)
                         ) {
                             Text(
-                                text = "Send any gift in Lucky Play tab to win coins & Back-Gift awards recorded here!",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "Send any gift in Lucky Play to record fortune wins & vaulted Back-Gifts here.",
+                                fontFamily = PlusJakartaBodyFamily,
+                                fontSize = 10.sp,
                                 color = Color(0xFFA8A3C4),
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(16.dp)
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                     } else {
                         LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            contentPadding = PaddingValues(bottom = 10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
                         ) {
                             items(luckyPlays, key = { it.id }) { play ->
                                 Surface(
-                                    color = Color(0xFF212032),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    color = Color.Transparent,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(
+                                            1.dp,
+                                            when {
+                                                play.fromBag -> EmeraldLive.copy(alpha = 0.4f)
+                                                play.returnCoins > 0L -> StarGold.copy(alpha = 0.45f)
+                                                else -> Color.White.copy(alpha = 0.1f)
+                                            },
+                                            RoundedCornerShape(14.dp)
+                                        )
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color(0xFF23203A), Color(0xFF19172B))
+                                            )
+                                        )
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1339,21 +1591,24 @@ fun LuckyGiftBottomSheet(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "${play.quantity}x ${play.giftName} → ${play.recipientName}",
-                                                style = MaterialTheme.typography.labelMedium,
+                                                fontFamily = OutfitDisplayFamily,
+                                                fontSize = 11.5.sp,
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = if (play.fromBag) "Sent Free from Back-Gift Bag" else "Spent ${formatter.format(play.spentCoins)} coins",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (play.fromBag) EmeraldLive else Color(0xFFA09BB8)
+                                                text = if (play.fromBag) "Unleashed Free from Bag Vault ✨" else "Showered ${formatter.format(play.spentCoins)} Coins",
+                                                fontFamily = PlusJakartaBodyFamily,
+                                                fontSize = 9.5.sp,
+                                                color = if (play.fromBag) EmeraldLive else Color(0xFFB3AED0)
                                             )
                                             if (play.backGiftName.isNotBlank()) {
                                                 Text(
-                                                    text = "+1 Back Gift: ${play.backGiftName}",
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    text = "🎁 +1 ${play.backGiftName} vaulted to Bag",
+                                                    fontFamily = PlusJakartaBodyFamily,
+                                                    fontSize = 9.5.sp,
                                                     color = StarGold,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -1361,28 +1616,46 @@ fun LuckyGiftBottomSheet(
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             if (play.returnCoins > 0L) {
-                                                Text(
-                                                    text = "+${formatter.format(play.returnCoins)}",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = EmeraldLive,
-                                                    fontWeight = FontWeight.ExtraBold
-                                                )
+                                                Surface(
+                                                    color = EmeraldLive.copy(alpha = 0.18f),
+                                                    shape = RoundedCornerShape(50),
+                                                    modifier = Modifier.border(0.8.dp, EmeraldLive.copy(alpha = 0.6f), RoundedCornerShape(50))
+                                                ) {
+                                                    Text(
+                                                        text = "+${formatter.format(play.returnCoins)}",
+                                                        fontFamily = OutfitDisplayFamily,
+                                                        fontSize = 10.sp,
+                                                        color = EmeraldLive,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(2.dp))
                                                 Text(
                                                     text = play.multiplierLabel.ifBlank { "LUCKY WIN" },
-                                                    fontSize = 9.sp,
+                                                    fontFamily = PlusJakartaBodyFamily,
+                                                    fontSize = 8.5.sp,
                                                     color = StarGold,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             } else {
-                                                Text(
-                                                    text = when {
-                                                        play.fromBag -> "Bag Gift"
-                                                        play.isLuckyPlay -> "Played"
-                                                        else -> "Sent"
-                                                    },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color(0xFF9C97B5)
-                                                )
+                                                Surface(
+                                                    color = if (play.fromBag) EmeraldLive.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
+                                                    shape = RoundedCornerShape(50)
+                                                ) {
+                                                    Text(
+                                                        text = when {
+                                                            play.fromBag -> "Vault Drop"
+                                                            play.isLuckyPlay -> "Spun"
+                                                            else -> "Showered"
+                                                        },
+                                                        fontFamily = PlusJakartaBodyFamily,
+                                                        fontSize = 9.sp,
+                                                        color = if (play.fromBag) EmeraldLive else Color(0xFFB0ABC9),
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1530,70 +1803,77 @@ fun LuckyWinCelebrationCard(
     modifier: Modifier = Modifier
 ) {
     val formatter = remember { NumberFormat.getIntegerInstance(Locale.US) }
+    val accent = if (result.fromBag) EmeraldLive else StarGold
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xF522143B)),
-        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xF51D113A)),
+        shape = RoundedCornerShape(18.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.5.dp, StarGold, RoundedCornerShape(14.dp))
+            .border(
+                1.5.dp,
+                Brush.horizontalGradient(listOf(accent, CyanGlow, StarGold)),
+                RoundedCornerShape(18.dp)
+            )
             .clickable(onClick = onDismiss)
             .testTag("lucky_win_celebration_card")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
-            GiftBadge(iconKey = result.giftIconKey, size = 34.dp)
-            Spacer(modifier = Modifier.width(8.dp))
+            GiftBadge(iconKey = result.giftIconKey, size = 38.dp)
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Surface(
-                    color = if (result.fromBag) EmeraldLive else StarGold,
+                    color = accent,
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
                         text = when {
-                            result.fromBag -> "FREE BACK-GIFT SENT"
-                            else -> result.multiplierLabel.ifBlank { "LUCKY PLAY AWARD" }
+                            result.fromBag -> "ROYAL BAG VAULT DROP"
+                            else -> result.multiplierLabel.ifBlank { "LUCKY FORTUNE" }
                         },
-                        color = Color(0xFF211200),
+                        fontFamily = PlusJakartaBodyFamily,
+                        color = Color(0xFF140D00),
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = when {
-                        result.fromBag -> "Sent Free ${result.quantity}x ${result.giftName}!"
-                        result.returnCoins > 0L -> "Won +${formatter.format(result.returnCoins)} Coins!"
-                        else -> "Sent ${result.quantity}x ${result.giftName}"
+                        result.fromBag -> "Unleashed Free ${result.quantity}x ${result.giftName}!"
+                        result.returnCoins > 0L -> "Lucky Fortune! +${formatter.format(result.returnCoins)} Coins!"
+                        else -> "Showered ${result.quantity}x ${result.giftName}!"
                     },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (result.returnCoins > 0L) StarGold else Color.White,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = OutfitDisplayFamily,
+                    fontSize = 13.sp,
+                    color = accent,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (result.backGiftName.isNotBlank()) {
                     Text(
-                        text = "+1 Back Gift: ${result.backGiftName} (Bag)",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
+                        text = "🎁 +1 ${result.backGiftName} vaulted to Bag",
+                        fontFamily = PlusJakartaBodyFamily,
+                        fontSize = 9.5.sp,
                         color = EmeraldLive,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
-                    text = "+${result.xpGained} XP • Auto-Recorded to Bag",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "+${result.xpGained} XP • Vault & Chronicle Updated",
+                    fontFamily = PlusJakartaBodyFamily,
                     fontSize = 9.sp,
                     color = CyanGlow
                 )
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Close Lucky Win", tint = Color.White, modifier = Modifier.size(15.dp))
+            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Close Lucky Win", tint = Color.White, modifier = Modifier.size(16.dp))
             }
         }
     }

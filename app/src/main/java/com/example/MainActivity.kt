@@ -89,6 +89,7 @@ import androidx.navigation.navArgument
 import com.example.data.auth.signOutUser
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.model.generateGoldCodeIdForUid
 import com.example.data.preferences.BetaOptionsState
 import com.example.data.preferences.BetaOptionsStore
 import com.example.data.repository.AdminRepository
@@ -96,6 +97,7 @@ import com.example.data.repository.LiveRoomRepository
 import com.example.data.repository.UserSocialRepository
 import com.example.data.repository.WalletAgencyRepository
 import com.example.ui.components.LocalIsInPipMode
+import com.example.ui.components.installDataUriCoilImageLoader
 import com.example.ui.localization.StringsI18n
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AgencyScreen
@@ -152,10 +154,20 @@ private data class BottomNavTab(
 class MainActivity : ComponentActivity() {
     private var isInPipModeState by mutableStateOf(false)
     private var pendingAgencyLinkState by mutableStateOf("")
+    private var pendingReferralLinkState by mutableStateOf("")
 
     private fun extractAgencyLinkFromIntent(intent: Intent?) {
         val uri = intent?.data ?: return
         val url = uri.toString()
+        val refParam = uri.getQueryParameter("ref")?.trim().orEmpty()
+        if (refParam.isNotBlank()) {
+            pendingReferralLinkState = refParam
+        } else if (url.contains("/invite/", ignoreCase = true)) {
+            val inviteCode = url.substringAfter("/invite/", "").substringBefore("?").substringBefore("#").trim()
+            if (inviteCode.isNotBlank()) {
+                pendingReferralLinkState = inviteCode
+            }
+        }
         if (url.contains("agency", ignoreCase = true) ||
             uri.getQueryParameter("code") != null ||
             uri.getQueryParameter("post") != null
@@ -166,6 +178,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installDataUriCoilImageLoader(this)
         enableEdgeToEdge()
         extractAgencyLinkFromIntent(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -179,7 +192,9 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalIsInPipMode provides isInPipModeState) {
                 LiveStarAppRoot(
                     initialAgencyLink = pendingAgencyLinkState,
-                    onConsumeAgencyLink = { pendingAgencyLinkState = "" }
+                    onConsumeAgencyLink = { pendingAgencyLinkState = "" },
+                    initialReferralCode = pendingReferralLinkState,
+                    onConsumeReferralCode = { pendingReferralLinkState = "" }
                 )
             }
         }
@@ -195,8 +210,23 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LiveStarAppRoot(
     initialAgencyLink: String = "",
-    onConsumeAgencyLink: () -> Unit = {}
+    onConsumeAgencyLink: () -> Unit = {},
+    initialReferralCode: String = "",
+    onConsumeReferralCode: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val betaStore = remember(context) { BetaOptionsStore(context) }
+    val betaOptions by betaStore.state.collectAsStateWithLifecycle(initialValue = BetaOptionsState())
+
+    LaunchedEffect(initialReferralCode) {
+        val cleanRef = initialReferralCode.trim()
+        if (cleanRef.isNotBlank()) {
+            betaStore.setPendingReferralCode(cleanRef)
+            onConsumeReferralCode()
+        }
+    }
+
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -210,6 +240,10 @@ fun LiveStarAppRoot(
     if (user == null) {
         LiveStarTheme(darkTheme = true) {
             AuthScreen(
+                pendingReferralCode = betaOptions.pendingReferralCode,
+                onPendingReferralCodeChange = { code ->
+                    scope.launch { betaStore.setPendingReferralCode(code) }
+                },
                 onAuthSuccess = { currentUser = Firebase.auth.currentUser }
             )
         }
@@ -298,9 +332,12 @@ private fun AuthenticatedLiveStarShell(
     val myReferredStatus by walletAgencyVm.myReferredStatus.collectAsStateWithLifecycle()
     val walletMsg by walletAgencyVm.statusMessage.collectAsStateWithLifecycle()
 
-    val profile = (userState as? UiState.Success)?.data ?: UserProfile(
+    val loadedProfile = (userState as? UiState.Success)?.data
+    val fallbackGoldCode = remember(currentUserId) { generateGoldCodeIdForUid(currentUserId) }
+    val profile = loadedProfile ?: UserProfile(
         userId = currentUserId,
-        starId = "LS-${currentUserId.take(6).uppercase()}",
+        starId = fallbackGoldCode,
+        goldCodeId = fallbackGoldCode,
         displayName = Firebase.auth.currentUser?.displayName ?: "Live Star",
         darkModeEnabled = true,
         preferredLanguage = "en"
@@ -347,6 +384,29 @@ private fun AuthenticatedLiveStarShell(
     val betaStore = remember(context) { BetaOptionsStore(context) }
     val betaOptions by betaStore.state.collectAsStateWithLifecycle(initialValue = BetaOptionsState())
     val isInPip = LocalIsInPipMode.current
+
+    var attemptedPendingReferral by remember(currentUserId) { mutableStateOf(false) }
+    LaunchedEffect(loadedProfile?.userId, loadedProfile?.referredByUserId, betaOptions.pendingReferralCode) {
+        val pendingCode = betaOptions.pendingReferralCode.trim()
+        if (loadedProfile != null &&
+            loadedProfile.userId == currentUserId &&
+            pendingCode.isNotBlank() &&
+            !attemptedPendingReferral
+        ) {
+            attemptedPendingReferral = true
+            if (loadedProfile.referredByUserId.isBlank()) {
+                walletAgencyVm.applyReferralCode(
+                    currentUser = loadedProfile,
+                    rawCodeOrLink = pendingCode,
+                    settings = platformSettings
+                ) {
+                    scope.launch { betaStore.setPendingReferralCode("") }
+                }
+            } else {
+                betaStore.setPendingReferralCode("")
+            }
+        }
+    }
 
     val navTabs = listOf(
         BottomNavTab(ROUTE_DISCOVER, strings.discover, Icons.Filled.LiveTv),
@@ -690,7 +750,8 @@ private fun AuthenticatedLiveStarShell(
                                 val convMatch = conversations.firstOrNull { peerId in it.participantIds }
                                 val peerUser = activeUsers.firstOrNull { it.userId == peerId } ?: UserProfile(
                                     userId = peerId,
-                                    starId = "LS-${peerId.take(6).uppercase()}",
+                                    starId = generateGoldCodeIdForUid(peerId),
+                                    goldCodeId = generateGoldCodeIdForUid(peerId),
                                     displayName = convMatch?.participantNames?.get(peerId) ?: "Live Star Host",
                                     avatarUrl = convMatch?.participantAvatars?.get(peerId) ?: "",
                                     online = false
@@ -926,6 +987,7 @@ private fun AuthenticatedLiveStarShell(
                                         scope.launch { betaStore.setAutoPipEnabled(enabled) }
                                     },
                                     onUpdateProfile = discoveryVm::updateProfile,
+                                    onUpdateOriginalPhoto = discoveryVm::updateOriginalPhoto,
                                     onUpdateGalleryPhotos = discoveryVm::updateGalleryPhotos,
                                     onUpdatePreferences = discoveryVm::updatePreferences,
                                     onToggleOnline = discoveryVm::setOnlineStatus,
@@ -983,6 +1045,8 @@ private fun AuthenticatedLiveStarShell(
                                 }.collectAsStateWithLifecycle(initialValue = emptyList())
                                 val pkHistory by roomVm.pkHistory.collectAsStateWithLifecycle()
                                 val latestEndedPkRecord by roomVm.latestEndedPkRecord.collectAsStateWithLifecycle()
+                                val claimingVisitorBox by roomVm.claimingVisitorBox.collectAsStateWithLifecycle()
+                                val latestVisitorBoxCoins by roomVm.latestVisitorBoxCoins.collectAsStateWithLifecycle()
                                 val roomMsg by roomVm.actionMessage.collectAsStateWithLifecycle()
                                 val currentRoomObj = (roomState as? UiState.Success)?.data
                                 val isFollowingHost = currentRoomObj != null &&
@@ -1026,7 +1090,9 @@ private fun AuthenticatedLiveStarShell(
                                     onEnterRoom = roomVm::onEnterRoom,
                                     onAnnounceEquippedRide = roomVm::maybeAnnounceEquippedRide,
                                     onLeaveRoom = roomVm::onLeaveRoom,
-                                    onRecordHostStreamMinute = roomVm::recordHostStreamMinute,
+                                    onRecordHostStreamMinute = { isParty ->
+                                        roomVm.recordHostStreamMinute(isParty, platformSettings)
+                                    },
                                     onEndRoom = {
                                         roomVm.endLiveRoom {}
                                     },
@@ -1054,17 +1120,25 @@ private fun AuthenticatedLiveStarShell(
                                     onInviteGuest = roomVm::inviteGuestToSeat,
                                     onVacateSeat = roomVm::vacateSeat,
                                     onToggleSeatLock = roomVm::toggleSeatLock,
+                                    onToggleAllSeatsLock = { lock -> roomVm.toggleAllSeatsLock(seats, lock) },
                                     onToggleSeatMic = roomVm::toggleSeatMic,
+                                    onToggleSeatCamera = roomVm::toggleSeatCamera,
                                     onSyncHostMicMuted = roomVm::updateHostMicMuted,
-                                    onRequestAudioCall = { roomVm.requestAudioCall(profile) },
+                                    onToggleHostCamera = roomVm::updateHostCameraEnabled,
+                                    onRequestAudioCall = { seatId, seatIdx ->
+                                        roomVm.requestAudioCall(profile, seatId, seatIdx)
+                                    },
                                     onAttendAudioCall = roomVm::attendAudioCall,
                                     onAttendAllAudioCalls = roomVm::attendAllRingingCalls,
+                                    onRejectAudioCall = roomVm::rejectAudioCall,
                                     onSetAudioCallOnAir = roomVm::setAudioCallActiveState,
                                     onToggleAudioCallMic = roomVm::toggleAudioCallMic,
                                     onCutAudioCall = roomVm::cutAudioCall,
                                     onCutAllAudioCalls = roomVm::cutAllAudioCalls,
                                     onToggleMuteUser = roomVm::toggleMuteUser,
                                     onBlockUser = roomVm::blockUser,
+                                    onKickOrBlockUser = roomVm::kickOrBlockUser,
+                                    onAllowUserBack = roomVm::allowUserBack,
                                     onToggleModerator = roomVm::toggleModerator,
                                     onUpdateRoomLock = roomVm::updateRoomLock,
                                     onUpdateRoomMoreOptions = roomVm::updateRoomMoreOptions,
@@ -1081,6 +1155,12 @@ private fun AuthenticatedLiveStarShell(
                                     onOpenRoom = { targetRoomId -> navController.navigate("live_room/$targetRoomId") },
                                     onOpenShop = { navController.navigate(ROUTE_SHOP) },
                                     onGoToWallet = { navController.navigate(ROUTE_WALLET) },
+                                    claimingVisitorBox = claimingVisitorBox,
+                                    latestVisitorBoxCoins = latestVisitorBoxCoins,
+                                    onClaimVisitorWatchBox = { onClaimed ->
+                                        roomVm.claimVisitorWatchBox(onClaimed)
+                                    },
+                                    onClearVisitorBoxCelebration = roomVm::clearVisitorBoxCelebration,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -1102,12 +1182,13 @@ private fun AuthenticatedLiveStarShell(
                                     onShowMessage = { msg ->
                                         discoveryVm.showMessage(msg)
                                     },
-                                    onLaunchRoom = { title, category, coverKey, maxSeats, roomType, crownSeats, roomLocked, roomPassword, privateTwoUserOnly, roomConfig ->
+                                    onLaunchRoom = { title, category, coverKey, customCoverPhotoUrl, maxSeats, roomType, crownSeats, roomLocked, roomPassword, privateTwoUserOnly, roomConfig ->
                                         discoveryVm.startLiveStream(
                                             host = profile,
                                             title = title,
                                             category = category,
                                             coverKey = coverKey,
+                                            customCoverPhotoUrl = customCoverPhotoUrl,
                                             maxSeats = maxSeats,
                                             roomType = roomType,
                                             crownSeatCount = crownSeats,

@@ -151,7 +151,11 @@ fun IncomingCallFloatingBanner(
                                 )
                             }
                             Text(
-                                text = "Tap Attend for live audio",
+                                text = if (first.requestedSeatIndex >= 0L) {
+                                    "Requesting Seat #${first.requestedSeatIndex + 1} • Approve or Reject"
+                                } else {
+                                    "Requesting to enter & talk • Approve or Reject"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = CyanGlow,
                                 fontSize = 9.sp,
@@ -177,9 +181,9 @@ fun IncomingCallFloatingBanner(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Filled.CallEnd, contentDescription = "Cut Call", tint = Color.White, modifier = Modifier.size(11.dp))
+                                Icon(Icons.Filled.CallEnd, contentDescription = "Reject Request", tint = Color.White, modifier = Modifier.size(11.dp))
                                 Spacer(modifier = Modifier.width(2.dp))
-                                Text("Cut", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Reject", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -195,9 +199,9 @@ fun IncomingCallFloatingBanner(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Filled.Call, contentDescription = "Attend Call", tint = Color.White, modifier = Modifier.size(11.dp))
+                                Icon(Icons.Filled.Call, contentDescription = "Approve Request", tint = Color.White, modifier = Modifier.size(11.dp))
                                 Spacer(modifier = Modifier.width(2.dp))
-                                Text("Attend", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Approve", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -212,7 +216,7 @@ fun LiveAudioConferenceStrip(
     room: LiveRoom,
     audioCalls: List<LiveAudioCall>,
     currentUser: UserProfile,
-    isHostOrMod: Boolean,
+    isHost: Boolean,
     hostMicMuted: Boolean,
     localMicLevel: Float,
     onToggleHostMic: () -> Unit,
@@ -252,7 +256,7 @@ fun LiveAudioConferenceStrip(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    if (isHostOrMod) {
+                    if (isHost) {
                         Surface(
                             color = ElectricViolet.copy(alpha = 0.4f),
                             shape = RoundedCornerShape(50),
@@ -337,8 +341,7 @@ fun LiveAudioConferenceStrip(
                     // Multi-user connected callers (1, 2, 3, 4... unlimited!)
                     itemsIndexed(activeCalls, key = { _, call -> call.callerId }) { index, call ->
                         val isOnAir = call.callStatus == "ON_AIR"
-                        val isSelf = call.callerId == currentUser.userId
-                        val canControl = isHostOrMod || isSelf
+                        val canControl = isHost
                         val borderColor = when {
                             isOnAir && !call.micMuted -> EmeraldLive
                             isOnAir -> StarGold
@@ -413,7 +416,7 @@ fun LiveAudioConferenceStrip(
                                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (isHostOrMod) {
+                                        if (isHost) {
                                             Surface(
                                                 color = if (isOnAir) Color(0x55FFA726) else EmeraldLive,
                                                 shape = RoundedCornerShape(50),
@@ -481,7 +484,6 @@ fun ViewerAudioCallBar(
     onAirCount: Int,
     speakerEnabled: Boolean,
     onRequestCall: () -> Unit,
-    onToggleSelfMic: (Boolean) -> Unit,
     onToggleSpeaker: () -> Unit,
     onHangUp: () -> Unit,
     modifier: Modifier = Modifier
@@ -505,7 +507,7 @@ fun ViewerAudioCallBar(
                     ) {
                         Icon(Icons.Filled.PhoneInTalk, contentDescription = null, tint = StarGold, modifier = Modifier.size(11.dp))
                         Spacer(modifier = Modifier.width(3.dp))
-                        Text("Calling...", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Waiting Host...", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
                 Button(
@@ -518,7 +520,7 @@ fun ViewerAudioCallBar(
                 ) {
                     Icon(Icons.Filled.CallEnd, contentDescription = null, modifier = Modifier.size(11.dp))
                     Spacer(modifier = Modifier.width(2.dp))
-                    Text("Cut", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Cancel", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
             "ON_AIR", "HOLD" -> {
@@ -536,7 +538,7 @@ fun ViewerAudioCallBar(
                         Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = if (isOnAir) EmeraldLive else StarGold, modifier = Modifier.size(11.dp))
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = if (isOnAir) "Call ($onAirCount)" else "Hold",
+                            text = if (isOnAir) "Approved ($onAirCount)" else "Hold",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 9.5.sp,
                             color = Color.White,
@@ -545,18 +547,17 @@ fun ViewerAudioCallBar(
                     }
                 }
                 Surface(
-                    color = if (muted) CoralPulse else EmeraldLive,
+                    color = if (muted) CoralPulse.copy(alpha = 0.75f) else EmeraldLive.copy(alpha = 0.75f),
                     shape = CircleShape,
                     modifier = Modifier
                         .size(26.dp)
                         .clip(CircleShape)
-                        .clickable { onToggleSelfMic(!muted) }
-                        .testTag("viewer_call_mic_toggle")
+                        .testTag("viewer_call_mic_status")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (muted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                            contentDescription = "Mute my call",
+                            contentDescription = if (muted) "Mic muted by Host" else "Mic enabled by Host",
                             tint = Color.White,
                             modifier = Modifier.size(13.dp)
                         )
@@ -589,8 +590,36 @@ fun ViewerAudioCallBar(
                         .testTag("viewer_hangup_call_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.CallEnd, contentDescription = "Cut Call", tint = Color.White, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Filled.CallEnd, contentDescription = "Leave Call", tint = Color.White, modifier = Modifier.size(13.dp))
                     }
+                }
+            }
+            "REJECTED" -> {
+                Surface(
+                    color = CoralPulse.copy(alpha = 0.28f),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.border(1.dp, CoralPulse, RoundedCornerShape(50))
+                ) {
+                    Text(
+                        text = "Rejected",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
+                Button(
+                    onClick = onRequestCall,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldLive),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(26.dp)
+                        .testTag("request_audio_call_button")
+                ) {
+                    Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(11.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Call", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
             else -> {
@@ -741,8 +770,8 @@ fun LiveCallManagerSheet(
                 }
             }
 
-            // Bulk Call Controls
-            if (ringingCalls.isNotEmpty() || connectedCalls.isNotEmpty()) {
+            // Bulk Call Controls (Host Only)
+            if (isHost && (ringingCalls.isNotEmpty() || connectedCalls.isNotEmpty())) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -759,7 +788,7 @@ fun LiveCallManagerSheet(
                         ) {
                             Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Attend All (${ringingCalls.size})", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text("Approve All (${ringingCalls.size})", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
                     if (ringingCalls.isNotEmpty() || connectedCalls.isNotEmpty()) {
@@ -774,7 +803,7 @@ fun LiveCallManagerSheet(
                         ) {
                             Icon(Icons.Filled.CallEnd, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Cut All", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text("Reject / Cut All", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                     }
                 }
@@ -793,10 +822,10 @@ fun LiveCallManagerSheet(
                     ) {
                         Icon(Icons.Filled.PhoneInTalk, contentDescription = null, tint = CyanGlow, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("No Active Calls Right Now", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text("No Active Requests Right Now", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Viewers can tap Call to talk live with you here.",
+                            text = "Users call or tap seats to request Host approval.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -812,7 +841,7 @@ fun LiveCallManagerSheet(
                     if (ringingCalls.isNotEmpty()) {
                         item(key = "header_ringing") {
                             Text(
-                                text = "Incoming Calls (${ringingCalls.size})",
+                                text = "Pending Approvals (${ringingCalls.size})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = EmeraldLive,
                                 fontWeight = FontWeight.Bold
@@ -835,20 +864,40 @@ fun LiveCallManagerSheet(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column {
                                             Text("#${index + 1} ${call.callerName}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("Calling Host • ${call.callerStarId}", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = EmeraldLive)
+                                            Text(
+                                                text = if (call.requestedSeatIndex >= 0L) {
+                                                    "Seat Request (#${call.requestedSeatIndex + 1}) • ${call.callerStarId}"
+                                                } else {
+                                                    "Calling Host • ${call.callerStarId}"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 9.5.sp,
+                                                color = EmeraldLive
+                                            )
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        IconButton(onClick = { onCutCall(call.callerId) }, modifier = Modifier.size(32.dp)) {
-                                            Icon(Icons.Filled.CallEnd, contentDescription = "Cut", tint = CoralPulse, modifier = Modifier.size(16.dp))
-                                        }
-                                        Button(
-                                            onClick = { onAttendCall(call) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldLive),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(28.dp)
-                                        ) {
-                                            Text("Attend", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    if (isHost) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            OutlinedButton(
+                                                onClick = { onCutCall(call.callerId) },
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralPulse),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier
+                                                    .height(28.dp)
+                                                    .testTag("manager_reject_call_${call.callerId}")
+                                            ) {
+                                                Text("Reject", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                            }
+                                            Button(
+                                                onClick = { onAttendCall(call) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldLive),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                modifier = Modifier
+                                                    .height(28.dp)
+                                                    .testTag("manager_approve_call_${call.callerId}")
+                                            ) {
+                                                Text("Approve", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                            }
                                         }
                                     }
                                 }
@@ -902,36 +951,38 @@ fun LiveCallManagerSheet(
                                             )
                                         }
                                     }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Button(
-                                            onClick = { onSetCallOnAir(call.callerId, !isOnAir) },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (isOnAir) Color(0xFFFF9800) else EmeraldLive
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(28.dp)
+                                    if (isHost) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = if (isOnAir) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(2.dp))
-                                            Text(if (isOnAir) "Off" else "On", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        }
-                                        IconButton(onClick = { onToggleCallerMic(call.callerId, !call.micMuted) }, modifier = Modifier.size(30.dp)) {
-                                            Icon(
-                                                imageVector = if (call.micMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                                                contentDescription = "Mute Mic",
-                                                tint = if (call.micMuted) CoralPulse else EmeraldLive,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                        IconButton(onClick = { onCutCall(call.callerId) }, modifier = Modifier.size(30.dp)) {
-                                            Icon(Icons.Filled.CallEnd, contentDescription = "Cut Call", tint = CoralPulse, modifier = Modifier.size(16.dp))
+                                            Button(
+                                                onClick = { onSetCallOnAir(call.callerId, !isOnAir) },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (isOnAir) Color(0xFFFF9800) else EmeraldLive
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(28.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isOnAir) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(2.dp))
+                                                Text(if (isOnAir) "Off" else "On", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                            }
+                                            IconButton(onClick = { onToggleCallerMic(call.callerId, !call.micMuted) }, modifier = Modifier.size(30.dp)) {
+                                                Icon(
+                                                    imageVector = if (call.micMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                                                    contentDescription = "Mute Mic",
+                                                    tint = if (call.micMuted) CoralPulse else EmeraldLive,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            IconButton(onClick = { onCutCall(call.callerId) }, modifier = Modifier.size(30.dp)) {
+                                                Icon(Icons.Filled.CallEnd, contentDescription = "Cut Call", tint = CoralPulse, modifier = Modifier.size(16.dp))
+                                            }
                                         }
                                     }
                                 }
