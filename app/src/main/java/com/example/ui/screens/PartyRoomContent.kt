@@ -253,9 +253,7 @@ fun PartyRoomContent(
     var showSeatLockManagerSheet by remember { mutableStateOf(false) }
 
     val crownCount = room.resolvedCrownSeats()
-    val crownSeats = remember(seats, crownCount) { seats.take(crownCount) }
     val lowerSeats = remember(seats, crownCount) { if (seats.size > crownCount) seats.drop(crownCount) else emptyList() }
-    val lowerSeatRows = remember(lowerSeats) { lowerSeats.chunked(5) }
     val lockedSeatsCount = remember(seats) { seats.count { it.seatStatus == "LOCKED" } }
 
     val filteredMessages = remember(messages, chatTab) {
@@ -298,28 +296,28 @@ fun PartyRoomContent(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        // Cosmic Stage Backdrop with Soft Center Spotlight
+        // Smoky Dark Slate-Cosmic Template Backdrop matching Audio Room Grid Stage
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
                     listOf(
-                        Color(0xD8140929),
-                        Color(0xDE100720),
-                        Color(0xED070311)
+                        Color(0xE61E1A2D),
+                        Color(0xEB151322),
+                        Color(0xF50B0A13)
                     )
                 )
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0x554D2B8C),
-                        Color(0x2226144C),
+                        Color(0x3D5B3AA6),
+                        Color(0x182A1A52),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.5f, size.height * 0.28f),
+                    center = Offset(size.width * 0.25f, size.height * 0.28f),
                     radius = size.width * 0.65f
                 ),
-                center = Offset(size.width * 0.5f, size.height * 0.28f),
+                center = Offset(size.width * 0.25f, size.height * 0.28f),
                 radius = size.width * 0.65f
             )
         }
@@ -445,6 +443,28 @@ fun PartyRoomContent(
                                 )
                             }
                         }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                // Top-Center Glowing Gold Crown Emblem matching Audio Template
+                Surface(
+                    color = Color(0xAA2B1C0E),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .border(1.3.dp, StarGold.copy(alpha = 0.85f), CircleShape)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenGiftGallery)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.EmojiEvents,
+                            contentDescription = "Room Crown Ranking",
+                            tint = StarGold,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
 
@@ -616,251 +636,195 @@ fun PartyRoomContent(
                     )
                 }
 
-                // Upper Row: [Crown Seat #2]  [Host #1]  [Crown Seat #3]
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.TopCenter,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        crownSeats.getOrNull(0)?.let { seat ->
-                            val seatFrameId = if (seat.guestId == currentUser.userId) currentUser.equippedFrameId
-                                else activeUsers.firstOrNull { it.userId == seat.guestId }?.equippedFrameId ?: ""
-                            PartySeatNode(
-                                seat = seat,
-                                resolvedAvatarUrl = resolveSeatAvatar(seat),
-                                displayNumber = (seat.seatIndex + 2).toInt(),
-                                isCrown = true,
-                                isHostOrMod = isHost,
-                                isCurrentUser = seat.guestId == currentUser.userId,
-                                hasCameraPermission = hasCameraPermission,
-                                frameId = seatFrameId,
-                                onTap = {
-                                    handleSeatTap(
-                                        seat = seat,
-                                        isHost = isHost,
-                                        mySeat = mySeat,
-                                        hasSeatApproval = hasSeatApproval,
-                                        currentUserId = currentUser.userId,
-                                        onJoinSeat = onJoinSeat,
-                                        onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
-                                        onOpenSeatActions = { selectedSeatId = it }
-                                    )
-                                },
-                                onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
-                                onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
-                                onGiftSeat = {
-                                    if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
-                                        onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
-                                    }
-                                },
-                                cameraPreviewContent = cameraPreviewContent
-                            )
-                        }
-                    }
-
-                    // Host Centerpiece (#1)
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .testTag("host_live_stage")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            val hostCameraLive = isHost &&
-                                ((room.hostCameraEnabled && hasCameraPermission) || (!isVoiceParty && hasStreamPermissions))
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .clip(CircleShape)
-                                    .border(2.dp, if (room.hostCameraEnabled) EmeraldLive else StarGold, CircleShape)
-                                    .background(Color(0xFF1F143A))
-                            ) {
-                                if (hostCameraLive) {
-                                    cameraPreviewContent(Modifier.fillMaxSize())
-                                } else {
-                                    UserAvatar(
-                                        avatarUrl = hostOriginalAvatar,
-                                        displayName = room.hostName,
-                                        size = 54.dp,
-                                        online = true,
-                                        frameId = hostFrameId
-                                    )
-                                }
-                            }
-                            // Gold Crown badge above Host
-                            Surface(
-                                color = Color(0xFF281748),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .border(1.dp, StarGold, CircleShape)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Star,
-                                    contentDescription = "Host Crown",
-                                    tint = StarGold,
-                                    modifier = Modifier
-                                        .padding(1.5.dp)
-                                        .size(10.dp)
-                                )
-                            }
-                            if (room.hostCameraEnabled) {
-                                Surface(
-                                    color = EmeraldLive,
-                                    shape = RoundedCornerShape(4.dp),
-                                    modifier = Modifier.align(Alignment.TopEnd)
-                                ) {
-                                    Text(
-                                        text = "CAM",
-                                        fontSize = 6.5.sp,
-                                        color = Color(0xFF042615),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
-                                    )
-                                }
-                            }
-                            if (hostPkWins > 0L) {
-                                PkLiveWinsPictureBadge(
-                                    winsCount = hostPkWins,
-                                    compact = true,
-                                    modifier = Modifier.align(Alignment.BottomCenter)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Surface(
-                                color = StarGold,
-                                shape = CircleShape,
-                                modifier = Modifier.size(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Home,
-                                    contentDescription = null,
-                                    tint = Color(0xFF1B1033),
-                                    modifier = Modifier.padding(1.5.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = room.hostName,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = StarGold, modifier = Modifier.size(9.5.dp))
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = "${room.totalDiamondsEarned} Coins",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = StarGold,
-                                fontSize = 9.sp
-                            )
-                        }
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.TopCenter,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        crownSeats.getOrNull(1)?.let { seat ->
-                            val seatFrameId = if (seat.guestId == currentUser.userId) currentUser.equippedFrameId
-                                else activeUsers.firstOrNull { it.userId == seat.guestId }?.equippedFrameId ?: ""
-                            PartySeatNode(
-                                seat = seat,
-                                resolvedAvatarUrl = resolveSeatAvatar(seat),
-                                displayNumber = (seat.seatIndex + 2).toInt(),
-                                isCrown = true,
-                                isHostOrMod = isHost,
-                                isCurrentUser = seat.guestId == currentUser.userId,
-                                hasCameraPermission = hasCameraPermission,
-                                frameId = seatFrameId,
-                                onTap = {
-                                    handleSeatTap(
-                                        seat = seat,
-                                        isHost = isHost,
-                                        mySeat = mySeat,
-                                        hasSeatApproval = hasSeatApproval,
-                                        currentUserId = currentUser.userId,
-                                        onJoinSeat = onJoinSeat,
-                                        onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
-                                        onOpenSeatActions = { selectedSeatId = it }
-                                    )
-                                },
-                                onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
-                                onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
-                                onGiftSeat = {
-                                    if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
-                                        onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
-                                    }
-                                },
-                                cameraPreviewContent = cameraPreviewContent
-                            )
-                        }
-                    }
+                // Unified Tiled Grid Audio Template for ALL Audio Rooms (4 to 100 Seats)
+                val topFeaturedSeat = seats.firstOrNull()
+                val remainingGridSeats = if (seats.size > 1) seats.drop(1) else emptyList()
+                val gridColumns = when {
+                    seats.size <= 4 -> 2
+                    seats.size <= 10 -> 3
+                    seats.size <= 16 -> 4
+                    else -> 5
+                }
+                val heroTileHeight = if (seats.size <= 8) 126.dp else 108.dp
+                val gridTileHeight = when (gridColumns) {
+                    2 -> 112.dp
+                    3 -> 92.dp
+                    4 -> 78.dp
+                    else -> 70.dp
+                }
+                val gridRows = remember(remainingGridSeats, gridColumns) {
+                    remainingGridSeats.chunked(gridColumns)
                 }
 
-                // Second Crown Row: remaining crown seats (#4..#5 for 4 Crown, or #4..#7 for 6 Crown)
-                val secondCrownRow = crownSeats.drop(2)
-                if (secondCrownRow.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    val secondRowCircleSize = if (secondCrownRow.size >= 4) 38.dp else 44.dp
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        secondCrownRow.forEach { seat ->
-                            val seatFrameId = if (seat.guestId == currentUser.userId) currentUser.equippedFrameId
-                                else activeUsers.firstOrNull { it.userId == seat.guestId }?.equippedFrameId ?: ""
+                Surface(
+                    color = Color(0x55181526),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(0.8.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Top 2-Column Hero Grid: [Host Tile #1 | Seat Tile #2]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(heroTileHeight)
+                        ) {
+                            val hostCameraLive = isHost &&
+                                ((room.hostCameraEnabled && hasCameraPermission) || (!isVoiceParty && hasStreamPermissions))
+                            HostGridTile(
+                                room = room,
+                                hostOriginalAvatar = hostOriginalAvatar,
+                                hostFrameId = hostFrameId,
+                                hostCameraLive = hostCameraLive,
+                                hostMicMuted = hostMicMuted,
+                                hostPkWins = hostPkWins,
+                                isHost = isHost,
+                                onTapHost = {
+                                    if (isHost) onOpenHostProfile()
+                                    else onGiftUser(room.hostId, room.hostName, hostOriginalAvatar)
+                                },
+                                onToggleHostMic = { if (isHost) onToggleHostMic() },
+                                cameraPreviewContent = cameraPreviewContent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .testTag("host_live_stage")
+                            )
+
                             Box(
-                                contentAlignment = Alignment.TopCenter,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .width(0.8.dp)
+                                    .fillMaxSize()
+                                    .background(Color.White.copy(alpha = 0.09f))
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
                             ) {
-                                PartySeatNode(
-                                    seat = seat,
-                                    resolvedAvatarUrl = resolveSeatAvatar(seat),
-                                    displayNumber = (seat.seatIndex + 2).toInt(),
-                                    isCrown = true,
-                                    circleSizeOverride = secondRowCircleSize,
-                                    isHostOrMod = isHost,
-                                    isCurrentUser = seat.guestId == currentUser.userId,
-                                    hasCameraPermission = hasCameraPermission,
-                                    frameId = seatFrameId,
-                                    onTap = {
-                                        handleSeatTap(
-                                            seat = seat,
-                                            isHost = isHost,
-                                            mySeat = mySeat,
-                                            hasSeatApproval = hasSeatApproval,
-                                            currentUserId = currentUser.userId,
-                                            onJoinSeat = onJoinSeat,
-                                            onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
-                                            onOpenSeatActions = { selectedSeatId = it }
-                                        )
-                                    },
-                                    onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
-                                    onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
-                                    onGiftSeat = {
-                                        if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
-                                            onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
+                                if (topFeaturedSeat != null) {
+                                    val seatFrameId = if (topFeaturedSeat.guestId == currentUser.userId) currentUser.equippedFrameId
+                                    else activeUsers.firstOrNull { it.userId == topFeaturedSeat.guestId }?.equippedFrameId ?: ""
+                                    PartyGridSeatTile(
+                                        seat = topFeaturedSeat,
+                                        resolvedAvatarUrl = resolveSeatAvatar(topFeaturedSeat),
+                                        displayNumber = (topFeaturedSeat.seatIndex + 2).toInt(),
+                                        isCrown = topFeaturedSeat.seatIndex < crownCount,
+                                        isCompact = false,
+                                        isHostOrMod = isHost,
+                                        isCurrentUser = topFeaturedSeat.guestId == currentUser.userId,
+                                        hasCameraPermission = hasCameraPermission,
+                                        frameId = seatFrameId,
+                                        onTap = {
+                                            handleSeatTap(
+                                                seat = topFeaturedSeat,
+                                                isHost = isHost,
+                                                mySeat = mySeat,
+                                                hasSeatApproval = hasSeatApproval,
+                                                currentUserId = currentUser.userId,
+                                                onJoinSeat = onJoinSeat,
+                                                onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
+                                                onOpenSeatActions = { selectedSeatId = it }
+                                            )
+                                        },
+                                        onToggleMic = { if (isHost) onToggleSeatMic(topFeaturedSeat.id, !topFeaturedSeat.micMuted) },
+                                        onToggleLock = { if (isHost) onToggleSeatLock(topFeaturedSeat.id, topFeaturedSeat.seatStatus != "LOCKED") },
+                                        onGiftSeat = {
+                                            if (topFeaturedSeat.guestId.isNotBlank() && topFeaturedSeat.guestId != currentUser.userId) {
+                                                onGiftUser(topFeaturedSeat.guestId, topFeaturedSeat.guestName, resolveSeatAvatar(topFeaturedSeat))
+                                            }
+                                        },
+                                        cameraPreviewContent = cameraPreviewContent,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+
+                        // Remaining Grid Rows (#3, #4, #5 ... up to 100 seats)
+                        if (gridRows.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("call_participants_grid")
+                            ) {
+                                gridRows.forEach { rowSeats ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(0.8.dp)
+                                            .background(Color.White.copy(alpha = 0.09f))
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(gridTileHeight)
+                                    ) {
+                                        rowSeats.forEachIndexed { colIndex, seat ->
+                                            if (colIndex > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(0.8.dp)
+                                                        .fillMaxSize()
+                                                        .background(Color.White.copy(alpha = 0.09f))
+                                                )
+                                            }
+                                            val seatFrameId = if (seat.guestId == currentUser.userId) currentUser.equippedFrameId
+                                            else activeUsers.firstOrNull { it.userId == seat.guestId }?.equippedFrameId ?: ""
+                                            PartyGridSeatTile(
+                                                seat = seat,
+                                                resolvedAvatarUrl = resolveSeatAvatar(seat),
+                                                displayNumber = (seat.seatIndex + 2).toInt(),
+                                                isCrown = seat.seatIndex < crownCount,
+                                                isCompact = gridColumns >= 3,
+                                                isHostOrMod = isHost,
+                                                isCurrentUser = seat.guestId == currentUser.userId,
+                                                hasCameraPermission = hasCameraPermission,
+                                                frameId = seatFrameId,
+                                                onTap = {
+                                                    handleSeatTap(
+                                                        seat = seat,
+                                                        isHost = isHost,
+                                                        mySeat = mySeat,
+                                                        hasSeatApproval = hasSeatApproval,
+                                                        currentUserId = currentUser.userId,
+                                                        onJoinSeat = onJoinSeat,
+                                                        onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
+                                                        onOpenSeatActions = { selectedSeatId = it }
+                                                    )
+                                                },
+                                                onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
+                                                onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
+                                                onGiftSeat = {
+                                                    if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
+                                                        onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
+                                                    }
+                                                },
+                                                cameraPreviewContent = cameraPreviewContent,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxSize()
+                                            )
                                         }
-                                    },
-                                    cameraPreviewContent = cameraPreviewContent
-                                )
+                                        repeat(gridColumns - rowSeats.size) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(0.8.dp)
+                                                    .fillMaxSize()
+                                                    .background(Color.White.copy(alpha = 0.09f))
+                                            )
+                                            Spacer(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxSize()
+                                                    .background(Color(0x33141120))
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -984,69 +948,6 @@ fun PartyRoomContent(
                                                 .testTag("party_cancel_seat_request_button")
                                         )
                                     }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Lower Guest Seats (5 per row: up to 100 total seats cleanly scrollable)
-                if (lowerSeatRows.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(5.dp))
-                    val compactGuestSize = if (seats.size >= 30) 32.dp else 36.dp
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(if (seats.size >= 30) 4.dp else 5.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("call_participants_grid")
-                    ) {
-                        lowerSeatRows.forEach { rowSeats ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                rowSeats.forEach { seat ->
-                                    val seatFrameId = if (seat.guestId == currentUser.userId) currentUser.equippedFrameId
-                                        else activeUsers.firstOrNull { it.userId == seat.guestId }?.equippedFrameId ?: ""
-                                    Box(
-                                        contentAlignment = Alignment.TopCenter,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        PartySeatNode(
-                                            seat = seat,
-                                            resolvedAvatarUrl = resolveSeatAvatar(seat),
-                                            displayNumber = (seat.seatIndex + 2).toInt(),
-                                            isCrown = false,
-                                            circleSizeOverride = compactGuestSize,
-                                            isHostOrMod = isHost,
-                                            isCurrentUser = seat.guestId == currentUser.userId,
-                                            hasCameraPermission = hasCameraPermission,
-                                            frameId = seatFrameId,
-                                            onTap = {
-                                                handleSeatTap(
-                                                    seat = seat,
-                                                    isHost = isHost,
-                                                    mySeat = mySeat,
-                                                    hasSeatApproval = hasSeatApproval,
-                                                    currentUserId = currentUser.userId,
-                                                    onJoinSeat = onJoinSeat,
-                                                    onRequestSeatCall = { target -> onRequestAudioCall(target.id, target.seatIndex) },
-                                                    onOpenSeatActions = { selectedSeatId = it }
-                                                )
-                                            },
-                                            onToggleMic = { if (isHost) onToggleSeatMic(seat.id, !seat.micMuted) },
-                                            onToggleLock = { if (isHost) onToggleSeatLock(seat.id, seat.seatStatus != "LOCKED") },
-                                            onGiftSeat = {
-                                                if (seat.guestId.isNotBlank() && seat.guestId != currentUser.userId) {
-                                                    onGiftUser(seat.guestId, seat.guestName, resolveSeatAvatar(seat))
-                                                }
-                                            },
-                                            cameraPreviewContent = cameraPreviewContent
-                                        )
-                                    }
-                                }
-                                repeat(5 - rowSeats.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
@@ -1988,12 +1889,169 @@ private fun handleSeatTap(
 }
 
 @Composable
-private fun PartySeatNode(
+private fun HostGridTile(
+    room: LiveRoom,
+    hostOriginalAvatar: String,
+    hostFrameId: String,
+    hostCameraLive: Boolean,
+    hostMicMuted: Boolean,
+    hostPkWins: Long,
+    isHost: Boolean,
+    onTapHost: () -> Unit,
+    onToggleHostMic: () -> Unit,
+    cameraPreviewContent: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0x6627213B), Color(0x55191627))
+                )
+            )
+            .clickable(onClick = onTapHost)
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+    ) {
+        // Top-Left Orange Home Badge
+        Surface(
+            color = Color(0xFFFF8C3B),
+            shape = CircleShape,
+            modifier = Modifier
+                .size(18.dp)
+                .align(Alignment.TopStart)
+                .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Home,
+                contentDescription = "Host",
+                tint = Color.White,
+                modifier = Modifier.padding(3.dp)
+            )
+        }
+
+        // Top-Right Pink Gift Counter Pill
+        Surface(
+            color = Color(0xFFD93B8A).copy(alpha = 0.9f),
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.align(Alignment.TopEnd)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CardGiftcard,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(9.5.dp)
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(
+                    text = "${room.totalDiamondsEarned}",
+                    color = Color.White,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+
+        // Center Original Host Avatar / Live Camera
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .border(
+                        1.8.dp,
+                        if (room.hostCameraEnabled) EmeraldLive else Color.White.copy(alpha = 0.25f),
+                        CircleShape
+                    )
+                    .background(Color(0xFF231D38))
+            ) {
+                if (hostCameraLive) {
+                    cameraPreviewContent(Modifier.fillMaxSize())
+                } else {
+                    UserAvatar(
+                        avatarUrl = hostOriginalAvatar,
+                        displayName = room.hostName,
+                        size = 58.dp,
+                        online = true,
+                        frameId = hostFrameId
+                    )
+                }
+            }
+            if (room.hostCameraEnabled) {
+                Surface(
+                    color = EmeraldLive,
+                    shape = RoundedCornerShape(4.dp),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Text(
+                        text = "CAM",
+                        fontSize = 6.5.sp,
+                        color = Color(0xFF042615),
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                    )
+                }
+            }
+            if (hostPkWins > 0L) {
+                PkLiveWinsPictureBadge(
+                    winsCount = hostPkWins,
+                    compact = true,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        }
+
+        // Bottom-Left Mic + Host Name
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x990D0A18))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .then(if (isHost) Modifier.clickable(onClick = onToggleHostMic) else Modifier)
+            ) {
+                Icon(
+                    imageVector = if (hostMicMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                    contentDescription = if (hostMicMuted) "Muted" else "Mic active",
+                    tint = if (hostMicMuted) CoralPulse else Color.White,
+                    modifier = Modifier.size(10.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = room.hostName,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartyGridSeatTile(
     seat: GuestSeat,
     resolvedAvatarUrl: String = seat.guestAvatarUrl,
     displayNumber: Int,
     isCrown: Boolean,
-    circleSizeOverride: Dp? = null,
+    isCompact: Boolean,
     isHostOrMod: Boolean,
     isCurrentUser: Boolean,
     hasCameraPermission: Boolean = false,
@@ -2002,46 +2060,108 @@ private fun PartySeatNode(
     onToggleMic: () -> Unit,
     onToggleLock: () -> Unit = {},
     onGiftSeat: () -> Unit = {},
-    cameraPreviewContent: @Composable (Modifier) -> Unit = {}
+    cameraPreviewContent: @Composable (Modifier) -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
-    val circleSize: Dp = circleSizeOverride ?: if (isCrown) 44.dp else 36.dp
-    val ringColor = when {
-        seat.seatStatus == "OCCUPIED" && seat.cameraEnabled -> CyanGlow
-        seat.seatStatus == "OCCUPIED" -> EmeraldLive
-        seat.seatStatus == "INVITED" -> StarGold
-        seat.seatStatus == "LOCKED" -> CoralPulse.copy(alpha = 0.65f)
-        isCrown -> StarGold.copy(alpha = 0.45f)
-        else -> Color.White.copy(alpha = 0.16f)
-    }
+    val isOccupied = seat.seatStatus == "OCCUPIED"
+    val isLocked = seat.seatStatus == "LOCKED"
+    val isInvited = seat.seatStatus == "INVITED"
+    val avatarSize = if (isCompact) 36.dp else 54.dp
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+    Box(
+        modifier = modifier
+            .background(
+                when {
+                    isOccupied -> Brush.verticalGradient(listOf(Color(0x6627213B), Color(0x55181426)))
+                    isLocked -> Brush.verticalGradient(listOf(Color(0x55291522), Color(0x4419111B)))
+                    else -> Brush.verticalGradient(listOf(Color(0x4D231F31), Color(0x40171422)))
+                }
+            )
             .clickable(onClick = onTap)
-            .padding(vertical = 1.dp)
+            .padding(horizontal = if (isCompact) 4.dp else 6.dp, vertical = if (isCompact) 4.dp else 5.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Box(
-                contentAlignment = Alignment.Center,
+        // Top-Left Number Circle (Gold for Crown / #2, Charcoal for Guest seats)
+        Surface(
+            color = when {
+                isLocked -> CoralPulse.copy(alpha = 0.85f)
+                isCrown -> Color(0xFFF4B63D)
+                else -> Color(0xFF2B273F)
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .size(if (isCompact) 15.dp else 18.dp)
+                .align(Alignment.TopStart)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "$displayNumber",
+                    fontSize = if (isCompact) 8.sp else 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isCrown && !isLocked) Color(0xFF221400) else Color.White
+                )
+            }
+        }
+
+        // Top-Right Action: Gift badge when occupied, or Host Lock/Unlock toggle
+        if (isOccupied && !isCurrentUser && seat.guestId.isNotBlank()) {
+            Surface(
+                color = Color(0xFFD93B8A).copy(alpha = 0.88f),
+                shape = RoundedCornerShape(50),
                 modifier = Modifier
-                    .size(circleSize)
-                    .clip(CircleShape)
-                    .background(Color(0x55221B3D))
-                    .border(if (isCrown || seat.seatStatus == "OCCUPIED") 1.5.dp else 1.dp, ringColor, CircleShape)
+                    .align(Alignment.TopEnd)
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onGiftSeat)
+                    .testTag("gift_seat_${seat.id}")
             ) {
-                when (seat.seatStatus) {
-                    "OCCUPIED" -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CardGiftcard,
+                        contentDescription = "Gift ${seat.guestName}",
+                        tint = Color.White,
+                        modifier = Modifier.size(9.dp)
+                    )
+                }
+            }
+        } else if (isHostOrMod && !isOccupied) {
+            Icon(
+                imageVector = if (isLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                contentDescription = if (isLocked) "Unlock seat #$displayNumber" else "Lock seat #$displayNumber",
+                tint = if (isLocked) Color.White else StarGold,
+                modifier = Modifier
+                    .size(if (isCompact) 14.dp else 16.dp)
+                    .align(Alignment.TopEnd)
+                    .clip(CircleShape)
+                    .background(if (isLocked) CoralPulse else Color(0xAA251F3A))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                    .padding(2.dp)
+                    .clickable(onClick = onToggleLock)
+                    .testTag("seat_lock_toggle_${seat.id}")
+            )
+        }
+
+        // Center Content: Avatar / Camera / Armchair Sofa / Lock
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            when {
+                isOccupied -> {
+                    Box(contentAlignment = Alignment.Center) {
                         if (isCurrentUser && seat.cameraEnabled && hasCameraPermission) {
                             cameraPreviewContent(
                                 Modifier
-                                    .size(circleSize - 3.dp)
+                                    .size(avatarSize)
                                     .clip(CircleShape)
+                                    .border(1.5.dp, CyanGlow, CircleShape)
                             )
                         } else {
                             UserAvatar(
                                 avatarUrl = resolvedAvatarUrl.ifBlank { seat.guestAvatarUrl },
                                 displayName = seat.guestName,
-                                size = circleSize - 3.dp,
+                                size = avatarSize,
                                 online = true,
                                 frameId = frameId
                             )
@@ -2061,108 +2181,70 @@ private fun PartySeatNode(
                                 )
                             }
                         }
-                        if (isCurrentUser || isHostOrMod) {
-                            Icon(
-                                imageVector = if (seat.micMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                                contentDescription = if (isHostOrMod) "Toggle Mic" else "Mic controlled by Host",
-                                tint = if (seat.micMuted) CoralPulse else EmeraldLive,
-                                modifier = Modifier
-                                    .size(13.dp)
-                                    .align(Alignment.BottomEnd)
-                                    .clip(CircleShape)
-                                    .background(Color(0xCC0D071A))
-                                    .padding(1.5.dp)
-                                    .then(if (isHostOrMod) Modifier.clickable(onClick = onToggleMic) else Modifier)
-                            )
-                        }
-                        if (!isCurrentUser && seat.guestId.isNotBlank()) {
-                            Icon(
-                                imageVector = Icons.Filled.CardGiftcard,
-                                contentDescription = "Gift ${seat.guestName}",
-                                tint = StarGold,
-                                modifier = Modifier
-                                    .size(13.dp)
-                                    .align(Alignment.BottomStart)
-                                    .clip(CircleShape)
-                                    .background(Color(0xDD28133D))
-                                    .padding(1.5.dp)
-                                    .clickable(onClick = onGiftSeat)
-                                    .testTag("gift_seat_${seat.id}")
-                            )
-                        }
-                    }
-                    "INVITED" -> {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = "Invited",
-                            tint = StarGold,
-                            modifier = Modifier.size(if (isCrown) 18.dp else 14.dp)
-                        )
-                    }
-                    "LOCKED" -> {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = "Locked",
-                            tint = CoralPulse,
-                            modifier = Modifier.size(if (isCrown) 15.dp else 12.dp)
-                        )
-                    }
-                    else -> {
-                        ArmchairSeatIcon(
-                            hasCrown = isCrown,
-                            tint = if (isCrown) Color(0xFFF6E7CB) else Color(0x99C7C0E3),
-                            modifier = Modifier.size(if (isCrown) 21.dp else 16.dp)
-                        )
                     }
                 }
-            }
-            if (isHostOrMod && seat.seatStatus != "OCCUPIED") {
-                val locked = seat.seatStatus == "LOCKED"
-                Icon(
-                    imageVector = if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    contentDescription = if (locked) "Unlock seat #$displayNumber" else "Lock seat #$displayNumber",
-                    tint = if (locked) Color.White else StarGold,
-                    modifier = Modifier
-                        .size(14.dp)
-                        .align(Alignment.TopEnd)
-                        .clip(CircleShape)
-                        .background(if (locked) CoralPulse else Color(0xCC1B1233))
-                        .border(0.6.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                        .padding(2.dp)
-                        .clickable(onClick = onToggleLock)
-                        .testTag("seat_lock_toggle_${seat.id}")
-                )
+                isInvited -> {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = "Invited",
+                        tint = StarGold,
+                        modifier = Modifier.size(if (isCompact) 18.dp else 24.dp)
+                    )
+                }
+                isLocked -> {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = "Locked",
+                        tint = CoralPulse.copy(alpha = 0.9f),
+                        modifier = Modifier.size(if (isCompact) 16.dp else 22.dp)
+                    )
+                }
+                else -> {
+                    ArmchairSeatIcon(
+                        hasCrown = isCrown && !isCompact,
+                        tint = Color(0xFFF3E4C6),
+                        modifier = Modifier.size(if (isCompact) 22.dp else 32.dp)
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
-
-        if (seat.seatStatus == "OCCUPIED") {
-            Text(
-                text = seat.guestName,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(circleSize + 6.dp),
-                textAlign = TextAlign.Center
-            )
-        } else {
-            Surface(
-                color = if (isCrown) Color(0xFFF2B63D) else Color(0x66221B3D),
-                shape = CircleShape,
-                modifier = Modifier.size(if (isCrown) 15.dp else 13.dp)
+        // Bottom-Left Mic & Guest Name (when occupied)
+        if (isOccupied) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "$displayNumber",
-                        fontSize = if (isCrown) 8.5.sp else 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isCrown) Color(0xFF1F1233) else Color(0xFFD0C9E8)
-                    )
+                if (isCurrentUser || isHostOrMod) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(if (isCompact) 13.dp else 15.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x990D0A18))
+                            .then(if (isHostOrMod) Modifier.clickable(onClick = onToggleMic) else Modifier)
+                    ) {
+                        Icon(
+                            imageVector = if (seat.micMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                            contentDescription = if (isHostOrMod) "Toggle Mic" else "Mic controlled by Host",
+                            tint = if (seat.micMuted) CoralPulse else EmeraldLive,
+                            modifier = Modifier.size(if (isCompact) 8.5.dp else 10.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(3.dp))
                 }
+                Text(
+                    text = seat.guestName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontSize = if (isCompact) 8.5.sp else 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

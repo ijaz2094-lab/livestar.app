@@ -1145,175 +1145,9 @@ fun LuckyGiftBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(3.dp))
-
-            // 5. Elevated Send Action Bar (Coins + Recharge + Combo Qty + Send Button) right above the Gift Grid
-            Surface(
-                color = Color(0xFF211F36),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .border(1.dp, Color(0xFF565378), RoundedCornerShape(12.dp))
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    onDismiss()
-                                    onOpenWallet()
-                                }
-                                .padding(vertical = 3.dp, horizontal = 2.dp)
-                                .testTag("gift_sheet_balance_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.MonetizationOn,
-                                contentDescription = "Coins",
-                                tint = StarGold,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = formatter.format(currentUser.coins),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Open Wallet",
-                                tint = Color(0xFFA09BB8),
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    onDismiss()
-                                    onOpenWallet()
-                                }
-                                .testTag("first_recharge_cta")
-                        ) {
-                            Text(
-                                text = "Recharge",
-                                color = Color.White,
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color(0xFFFF9800), Color(0xFFFF4068))
-                                        )
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-
-                    // Combo Qty Pill [1 | 10 | 50 | 100] + Prominent Send Button
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = Color(0xFF171625),
-                            shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
-                            modifier = Modifier.border(
-                                1.dp,
-                                Color(0xFF565378),
-                                RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
-                            )
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                listOf(1L, 10L, 50L, 100L).forEach { qty ->
-                                    val isActiveQty = selectedQty == qty
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(if (isActiveQty) Color(0xFF474368) else Color.Transparent)
-                                            .clickable { selectedQty = qty }
-                                            .padding(horizontal = 6.dp, vertical = 5.dp)
-                                            .testTag("gift_qty_$qty")
-                                    ) {
-                                        Text(
-                                            text = "$qty",
-                                            fontSize = 10.sp,
-                                            color = if (isActiveQty) Color.White else Color(0xFFA5A1BD),
-                                            fontWeight = if (isActiveQty) FontWeight.ExtraBold else FontWeight.Medium
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        val isSendingFromBag = selectedTab == "Bag"
-                        val sendEnabled = hasValidRecipient &&
-                            (if (isSendingFromBag) selectedBagEntry != null else selectedGift != null)
-                        Button(
-                            onClick = {
-                                val target = selectedRecipient ?: return@Button
-                                if (isSendingFromBag) {
-                                    val (bagGift, availableCount) = selectedBagEntry ?: return@Button
-                                    onSendGift(
-                                        bagGift,
-                                        target.pkSide,
-                                        minOf(selectedQty, availableCount).coerceAtLeast(1L),
-                                        target.userId,
-                                        target.displayName,
-                                        true
-                                    )
-                                } else {
-                                    val giftToSend = selectedGift ?: return@Button
-                                    onSendGift(
-                                        giftToSend,
-                                        target.pkSide,
-                                        selectedQty,
-                                        target.userId,
-                                        target.displayName,
-                                        false
-                                    )
-                                }
-                            },
-                            enabled = sendEnabled,
-                            shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isSendingFromBag) EmeraldLive else Color(0xFF5D5CF7)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier
-                                .height(32.dp)
-                                .testTag("confirm_send_gift_button")
-                        ) {
-                            Text(
-                                text = if (isSendingFromBag) "Send Free" else "Send",
-                                color = if (isSendingFromBag) Color(0xFF042219) else Color.White,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(4.dp))
 
-            // 6. Content Grid OR Modern Royal Back-Gift Vault & Lucky Chronicle
+            // 5. Content Grid OR Modern Royal Back-Gift Vault & Lucky Chronicle (above bottom Send footer matching screenshot)
             if (selectedTab == "Bag") {
                 Column(
                     modifier = Modifier
@@ -1672,7 +1506,7 @@ fun LuckyGiftBottomSheet(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 128.dp, max = 165.dp)
+                        .heightIn(min = 154.dp, max = 200.dp)
                 ) {
                     items(tabCatalogGifts, key = { it.id }) { gift ->
                         val isSelected = selectedGift?.id == gift.id
@@ -1685,14 +1519,14 @@ fun LuckyGiftBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) Color(0xFF28273B) else Color.Transparent)
+                                .background(if (isSelected) Color(0xFF28273B) else Color(0xFF1D1C2C))
                                 .border(
-                                    width = if (isSelected) 1.2.dp else 0.dp,
-                                    color = if (isSelected) Color(0xFF6B5CFF) else Color.Transparent,
+                                    width = if (isSelected) 1.2.dp else 0.6.dp,
+                                    color = if (isSelected) Color(0xFF6B5CFF) else Color.White.copy(alpha = 0.06f),
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { selectedGiftId = gift.id }
-                                .padding(horizontal = 3.dp, vertical = 4.dp)
+                                .padding(horizontal = 3.dp, vertical = 5.dp)
                                 .testTag("send_gift_${gift.id}")
                         ) {
                             Column(
@@ -1788,6 +1622,172 @@ fun LuckyGiftBottomSheet(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 6. Bottom Footer Send Action Bar (Coins + First Recharge + Combo Qty + Send Button matching screenshot)
+            Surface(
+                color = Color(0xFF211F36),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .border(1.dp, Color(0xFF565378), RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    onDismiss()
+                                    onOpenWallet()
+                                }
+                                .padding(vertical = 3.dp, horizontal = 2.dp)
+                                .testTag("gift_sheet_balance_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MonetizationOn,
+                                contentDescription = "Coins",
+                                tint = StarGold,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = formatter.format(currentUser.coins),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Open Wallet",
+                                tint = Color(0xFFA09BB8),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    onDismiss()
+                                    onOpenWallet()
+                                }
+                                .testTag("first_recharge_cta")
+                        ) {
+                            Text(
+                                text = "First Recharge",
+                                color = Color.White,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFFFF9800), Color(0xFFFF4068))
+                                        )
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    // Combo Qty Pill [1 | 10 | 50 | 100] + Prominent Send Button
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = Color(0xFF171625),
+                            shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                            modifier = Modifier.border(
+                                1.dp,
+                                Color(0xFF565378),
+                                RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
+                            )
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                listOf(1L, 10L, 50L, 100L).forEach { qty ->
+                                    val isActiveQty = selectedQty == qty
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (isActiveQty) Color(0xFF474368) else Color.Transparent)
+                                            .clickable { selectedQty = qty }
+                                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                                            .testTag("gift_qty_$qty")
+                                    ) {
+                                        Text(
+                                            text = "$qty",
+                                            fontSize = 10.sp,
+                                            color = if (isActiveQty) Color.White else Color(0xFFA5A1BD),
+                                            fontWeight = if (isActiveQty) FontWeight.ExtraBold else FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val isSendingFromBag = selectedTab == "Bag"
+                        val sendEnabled = hasValidRecipient &&
+                            (if (isSendingFromBag) selectedBagEntry != null else selectedGift != null)
+                        Button(
+                            onClick = {
+                                val target = selectedRecipient ?: return@Button
+                                if (isSendingFromBag) {
+                                    val (bagGift, availableCount) = selectedBagEntry ?: return@Button
+                                    onSendGift(
+                                        bagGift,
+                                        target.pkSide,
+                                        minOf(selectedQty, availableCount).coerceAtLeast(1L),
+                                        target.userId,
+                                        target.displayName,
+                                        true
+                                    )
+                                } else {
+                                    val giftToSend = selectedGift ?: return@Button
+                                    onSendGift(
+                                        giftToSend,
+                                        target.pkSide,
+                                        selectedQty,
+                                        target.userId,
+                                        target.displayName,
+                                        false
+                                    )
+                                }
+                            },
+                            enabled = sendEnabled,
+                            shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isSendingFromBag) EmeraldLive else Color(0xFF5D5CF7)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .height(32.dp)
+                                .testTag("confirm_send_gift_button")
+                        ) {
+                            Text(
+                                text = if (isSendingFromBag) "Send Free" else "Send",
+                                color = if (isSendingFromBag) Color(0xFF042219) else Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp
+                            )
                         }
                     }
                 }
